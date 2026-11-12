@@ -1,0 +1,43 @@
+# ---- build output (created by "Start Kodex.bat" / "Build EXE.bat" / the GitHub workflow)
+node_modules/
+renderer/dist/
+release/
+dist-online/
+
+# ---- YOUR CAMPAIGN DATA: never upload a workspace (pages, assets, names, timelines, lore)
+workspace/
+workspaces/
+/pages/
+/assets/
+/codex.json
+/names.json
+/timelines.json
+/lore.json
+*.kodex
+
+# ---- online server: real settings, keys and the uploaded workspace stay on the server
+kodex-config.php
+online/kodex-config.php
+online/data/*
+!online/data/.htaccess
+config.php
+auth.php
+.env
+.env.*
+*.key
+*.pem
+*.p12
+
+# ---- internal notes, exports and packages
+astratera-codex-status.md
+*.zip
+*.part
+*.log
+
+# ---- temporary test scripts and editor / system files
+test/_*.js
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

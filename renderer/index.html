@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Astratera Kodex</title>
+<link rel="icon" type="image/png" href="icon-64.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar"></aside>
+  <div id="scrim"></div>
+  <main id="main">
+    <header id="topbar">
+      <button id="btn-side" class="cx-iconbtn" title="Toggle sidebar (Ctrl+\)">☰</button>
+      <button id="btn-back" class="cx-iconbtn" title="Back (Alt+←)">←</button>
+      <button id="btn-fwd" class="cx-iconbtn" title="Forward (Alt+→)">→</button>
+      <div id="tabs"></div>
+      <button id="btn-newtab" class="cx-iconbtn" title="New tab (Ctrl+T)">+</button>
+      <span class="cx-spacer"></span>
+      <button id="btn-ideas" class="cx-iconbtn" title="Ideas (Alt+Shift+I)">💡<span class="cx-badge" hidden></span></button>
+      <button id="btn-search" class="cx-iconbtn" title="Search (Ctrl+K)">⌕</button>
+      <button id="btn-read" class="cx-iconbtn" title="Read mode">👁</button>
+    </header>
+    <div id="content"></div>
+  </main>
+  <aside id="peek" hidden></aside>
+</div>
+<script src="dist/bundle.js"></script>
+</body>
+</html>

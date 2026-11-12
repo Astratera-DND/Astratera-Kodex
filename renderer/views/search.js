@@ -1,0 +1,136 @@
+/**
+ * Ring of scopes: This page -> this page's type -> everything -> (back to this page). "Timeline events" is a chip you click, not part of the Ctrl+K ring.
+ * Ctrl+K opens at the type scope (or everything on generic pages) and every further press moves on; Ctrl+F opens at "This page".
+ * "Everything" also finds timeline events (title and text); the scope "Timeline events" searches only those.
+ * Scope 0 jumps to sections of the open page (and opens the toggles around the hit).
+ */
+import { cx, api, esc, fold, TYPES } from "../cx.js";
+import * as TL from "../../src/timeline.js";
+import { openEventEditor } from "./timeline.js";
+
+let overlay = null;
+
+function outlineOf(editor) {
+  const items = [];
+  editor.state.doc.descendants((node, pos, parent, index) => {
+    if (!node.isTextblock) return;
+    const text = node.textContent.trim(); if (!text) return;
+    const $p = editor.state.doc.resolve(pos);
+    const path = []; let depth = 0;
+    for (let d = $p.depth; d > 0; d--) { const a = $p.node(d); if (a.type.name === "toggle" || a.type.name === "listItem" || a.type.name === "taskItem") { depth++; } }
+    const isTitle = parent.type.name === "toggle" && index === 0; const role = isTitle ? parent.attrs.role : null;
+    const isHeading = node.type.name === "heading";
+    items.push({ pos, text, depth, role, kind: isHeading ? "h" + node.attrs.level : isTitle ? (parent.attrs.level ? "h" + parent.attrs.level : "toggle") : "text", isOutline: isHeading || isTitle });
+  });
+  return items;
+}
+
+export function jumpTo(editor, pos) {
+  const { state, view } = editor; const $p = state.doc.resolve(pos);
+  let tr = state.tr; let changed = false;
+  for (let d = $p.depth; d > 0; d--) { const a = $p.node(d); if (a.type.name === "toggle" && !a.attrs.open && !($p.index(d) === 0 && d === $p.depth)) { tr = tr.setNodeMarkup($p.before(d), undefined, { ...a.attrs, open: true }); changed = true; } }
+  if (changed) view.dispatch(tr);
+  editor.commands.setTextSelection(pos + 1); editor.commands.focus(null, { scrollIntoView: false });
+  requestAnimationFrame(() => {
+    try {
+      const dom = view.nodeDOM(pos); const target = dom && dom.nodeType === 1 ? dom : view.domAtPos(pos + 1).node.parentElement;
+      if (target) { target.scrollIntoView({ block: "center", behavior: "smooth" }); target.classList.add("cx-flash"); setTimeout(() => target.classList.remove("cx-flash"), 1600); }
+    } catch (e) { /* position vanished */ }
+  });
+}
+
+/** Open a section (toggle) and bring its title into view. `pos` is the position of the toggle node. */
+export function focusSection(editor, pos) {
+  const node = editor.state.doc.nodeAt(pos); if (!node || node.type.name !== "toggle") return;
+  if (!node.attrs.open) editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, open: true }));
+  jumpTo(editor, pos + 1);
+}
+
+/**
+ * Deep link target ("?section=history" or "?section=Dialog options"): a section with that role id / role name first,
+ * then a heading or toggle with that title.
+ */
+export function jumpToSection(editor, name) {
+  const f = fold(name).replace(/[:\s]+$/, ""); if (!f) return false;
+  let role = null; editor.state.doc.descendants((node, pos) => {
+    if (role) return false;
+    if (node.type.name === "toggle" && node.attrs.role) { const r = cx.role(node.attrs.role); if ([r.id, r.name, ...(r.aliases || []).map((a) => a.replace(/^=/, ""))].some((x) => fold(x) === f)) { role = pos; return false; } }
+    return true;
+  });
+  if (role !== null) { focusSection(editor, role); return true; }
+  const hit = outlineOf(editor).find((o) => o.isOutline && fold(o.text).replace(/[:\s]+$/, "") === f) || outlineOf(editor).find((o) => o.isOutline && fold(o.text).includes(f));
+  if (hit) jumpTo(editor, hit.pos);
+  return !!hit;
+}
+
+/** Timeline events matching a query (title + text), best first. Empty query: the events in time order. */
+function eventHits(q, limit) {
+  const f = fold(q); const terms = f.split(/\s+/).filter(Boolean); const out = [];
+  for (const ev of cx.tl.events) {
+    const tl = cx.timeline(ev.timeline); if (!tl) continue; const title = fold(ev.title), text = fold(ev.text || "");
+    if (!terms.every((t) => title.includes(t) || text.includes(t))) continue;
+    const inTitle = terms.every((t) => title.includes(t)); const i = text.indexOf(terms[0] || ""); const raw = String(ev.text || "").replace(/\s+/g, " ");
+    out.push({ ev, tl, score: !terms.length ? 3 : title === f ? 0 : inTitle ? 1 : 2, snippet: inTitle || !terms.length ? "" : raw.slice(Math.max(0, i - 40), i + 80) });
+  }
+  out.sort((a, b) => a.score - b.score || (a.tl.id === b.tl.id ? a.ev.at - b.ev.at : String(a.tl.name).localeCompare(String(b.tl.name))));
+  return out.slice(0, limit).map((h) => ({ title: h.ev.title || "Untitled event", snippet: TL.fmtRange(h.tl, h.ev, cx.eventsOf(h.tl.id)) + (h.snippet ? " · " + h.snippet : ""), icon: "🕰", badge: h.tl.name, badgeColor: "purple", eventId: h.ev.id, timelineId: h.tl.id, when: TL.fmtRange(h.tl, h.ev, cx.eventsOf(h.tl.id)) }));
+}
+
+/** @param ctx { editor, page } of the currently open page (both optional) */
+export function openSearch(ctx, start = "wide") {
+  if (overlay) { if (start === "page") overlay.goto("page"); else overlay.cycle(); return; }
+  const meta = ctx.pageId ? cx.pages.get(ctx.pageId) : null;
+  const scopes = [];
+  if (ctx.editor) scopes.push({ id: "page", label: "This page" });
+  if (meta && meta.type && meta.type !== "page") scopes.push({ id: "type", label: (TYPES[meta.type] || { label: meta.type }).label + " pages", type: meta.type });
+  scopes.push({ id: "all", label: "Everything" });
+  scopes.push({ id: "events", label: "Timeline events" });
+  let si = start === "page" ? 0 : scopes.findIndex((x) => x.id !== "page"), items = [], idx = 0, seq = 0; if (si < 0) si = 0;
+
+  const wrap = document.createElement("div"); wrap.className = "cx-search-wrap";
+  wrap.innerHTML = `<div class="cx-search"><div class="cx-search-top"><input class="cx-search-input" placeholder="Search…" autocomplete="off"/></div><div class="cx-search-scopes"></div><div class="cx-search-list"></div><div class="cx-search-foot">Ctrl+K again: next scope · Ctrl+F: this page · ↑↓ select · Enter open · Ctrl+Enter new tab · Esc close</div></div>`;
+  document.body.appendChild(wrap);
+  const input = wrap.querySelector("input"), list = wrap.querySelector(".cx-search-list"), scopeBar = wrap.querySelector(".cx-search-scopes");
+
+  const drawScopes = () => { scopeBar.innerHTML = scopes.map((s, i) => `<button type="button" class="cx-chip${i === si ? " is-on" : ""}" data-i="${i}">${esc(s.label)}</button>`).join(""); scopeBar.querySelectorAll("button").forEach((b) => (b.onmousedown = (e) => { e.preventDefault(); si = Number(b.dataset.i); run(); input.focus(); })); };
+  const draw = () => {
+    if (!items.length) { list.innerHTML = `<div class="cx-search-empty">${input.value ? "Nothing found" : "Start typing…"}</div>`; return; }
+    list.innerHTML = items.map((it, i) => `<div class="cx-search-item${i === idx ? " is-active" : ""}" data-i="${i}" style="padding-left:${12 + (it.depth || 0) * 14}px"><span class="cx-search-ico">${it.icon || ""}</span><span class="cx-search-main"><span class="cx-search-title">${esc(it.title)}</span>${it.snippet ? `<span class="cx-search-snip">${esc(it.snippet)}</span>` : ""}</span>${it.badge ? `<span class="cx-tag cx-tag-${it.badgeColor || "gray"}">${esc(it.badge)}</span>` : ""}</div>`).join("");
+    list.querySelectorAll(".cx-search-item").forEach((n) => { n.onmousedown = (e) => { e.preventDefault(); pick(Number(n.dataset.i), e.ctrlKey || e.metaKey); }; n.onmousemove = () => { idx = Number(n.dataset.i); list.querySelectorAll(".cx-search-item").forEach((x, j) => x.classList.toggle("is-active", j === idx)); }; });
+    const a = list.querySelector(".is-active"); if (a) a.scrollIntoView({ block: "nearest" });
+  };
+  const run = async () => {
+    drawScopes(); const my = ++seq; const s = scopes[si]; const q = input.value.trim(); idx = 0;
+    if (s.id === "page") {
+      const out = outlineOf(ctx.editor); const f = fold(q);
+      items = (q ? out.filter((o) => fold(o.text).includes(f)) : out.filter((o) => o.isOutline)).slice(0, 80).map((o) => ({ title: o.text.length > 90 ? o.text.slice(0, 90) + "…" : o.text, depth: q ? 0 : o.depth, icon: o.role ? cx.role(o.role).icon : o.kind === "text" ? "¶" : o.kind === "toggle" ? "▸" : o.kind.toUpperCase(), pos: o.pos }));
+    } else if (s.id === "events") {
+      items = eventHits(q, 60);
+    } else {
+      let hits;
+      if (q) { try { hits = await api.search(q, s.type); } catch (e) { hits = []; } }
+      else hits = [...cx.pages.values()].filter((p) => !s.type || p.type === s.type).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 15);
+      if (my !== seq) return;
+      items = hits.map((h) => { const t = TYPES[h.type] || TYPES.page; return { title: h.title || "Untitled", snippet: h.snippet, icon: h.icon || "📄", badge: t.label, badgeColor: t.color, id: h.id }; });
+      if (q && s.id === "all") items.push(...eventHits(q, 8));
+    }
+    draw();
+  };
+  const close = () => { wrap.remove(); overlay = null; if (ctx.editor && !ctx.editor.isDestroyed) ctx.editor.commands.focus(); };
+  const pick = (i, newTab) => {
+    const it = items[i]; if (!it) return; close();
+    if (it.eventId) { cx.openPage("timeline:" + it.timelineId, { newTab }); setTimeout(() => openEventEditor({ id: it.eventId }), 250); }
+    else if (it.id) cx.openPage(it.id, { newTab }); else if (ctx.editor) jumpTo(ctx.editor, it.pos);
+  };
+  input.addEventListener("input", run);
+  wrap.addEventListener("mousedown", (e) => { if (e.target === wrap) close(); });
+  wrap.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); idx = Math.min(items.length - 1, idx + 1); draw(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); idx = Math.max(0, idx - 1); draw(); }
+    else if (e.key === "Enter") { e.preventDefault(); pick(idx, e.ctrlKey || e.metaKey); }
+    else if (e.key === "Tab") { e.preventDefault(); overlay.cycle(e.shiftKey ? -1 : 1); }
+  });
+  overlay = { cycle: (d = 1) => { const ring = scopes.filter((x) => x.id !== "events"); const cur = scopes[si].id === "events" ? ring.length - 1 : ring.findIndex((x) => x.id === scopes[si].id); si = scopes.indexOf(ring[(cur + d + ring.length) % ring.length]); run(); input.focus(); }, goto: (id) => { const i = scopes.findIndex((x) => x.id === id); si = i >= 0 ? i : 0; run(); input.focus(); } };
+  run(); input.focus();
+}

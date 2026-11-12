@@ -1,0 +1,25 @@
+{
+  "_comment": "typeTags: a Notion tag that decides what kind of page it is. The first matching tag becomes the page type and is removed from the tags. Edit and re-run the import to change it.",
+  "typeTags": {
+    "NPC": "npc",
+    "Villain": "npc",
+    "Monsters": "monster",
+    "Item": "item",
+    "Location": "location",
+    "Planeten": "planet",
+    "Factions": "faction",
+    "Folk": "folk",
+    "Artefakte": "artifact",
+    "Materialien": "material",
+    "Klassen": "class",
+    "Spaceships": "ship",
+    "Spieler": "player"
+  },
+  "placeTagsToRelation": true,
+  "viewAliases": {
+    "Völker": "folk",
+    "Fraktionen": "faction",
+    "Charaktere": "npc",
+    "Gegner": "monster"
+  }
+}

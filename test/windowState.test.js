@@ -1,0 +1,12 @@
+const assert = require("assert"); const { restoreBounds } = require("../electron/windowState");
+let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
+const D = [{ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }, { workArea: { x: 1920, y: 0, width: 1280, height: 1000 } }];
+let r = restoreBounds(null, D); ok(r.width === 1100 && r.height === 800 && r.x === undefined && !r.maximized, "default without saved state");
+r = restoreBounds({ x: 100, y: 80, width: 1300, height: 900, maximized: false }, D); ok(r.x === 100 && r.y === 80 && r.width === 1300 && r.height === 900, "saved bounds are used");
+r = restoreBounds({ x: 2000, y: 50, width: 900, height: 700, maximized: true }, D); ok(r.x === 2000 && r.maximized === true, "second monitor + maximised kept");
+r = restoreBounds({ x: 2000, y: 50, width: 900, height: 700 }, [D[0]]); ok(r.x >= 0 && r.x + r.width <= 1920, "monitor unplugged -> centred on the remaining screen: " + JSON.stringify(r));
+r = restoreBounds({ x: -5000, y: -5000, width: 800, height: 600 }, D); ok(r.x >= 0 && r.y >= 0, "far off screen -> brought back");
+r = restoreBounds({ x: 0, y: 0, width: 100, height: 50 }, D); ok(r.width >= 360 && r.height >= 400, "tiny sizes are raised to the minimum");
+r = restoreBounds({ x: 10, y: 10, width: 5000, height: 4000 }, [D[0]]); ok(r.width === 5000 || r.width <= 1920, "oversize handled"); 
+r = restoreBounds({ width: "x" }, D); ok(r.width === 1100, "garbage ignored");
+console.log(n + " window state checks passed");

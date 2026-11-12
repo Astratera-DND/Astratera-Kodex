@@ -1,0 +1,80 @@
+{
+  "name": "astratera-kodex",
+  "productName": "Astratera Kodex",
+  "version": "0.30.0",
+  "description": "Astratera Kodex: a lore and worldbuilding workspace for DMs. Notion-like editor, local files, Notion import, companion to Astratera Kurator.",
+  "author": "Astratera-DND",
+  "main": "electron/main.js",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.js",
+    "start": "npm run build && electron .",
+    "dev": "node scripts/build.js && node scripts/devserver.js",
+    "import": "node src/importer/cli.js",
+    "test": "node test/run.js",
+    "test:e2e": "node test/editor.e2e.js",
+    "electron": "npm run build && electron .",
+    "pack:win": "node scripts/build.js && npx --yes electron-builder@26.18.0 --win portable --x64 --publish never"
+  },
+  "dependencies": {
+    "@tiptap/core": "2.27.3",
+    "@tiptap/pm": "2.27.3",
+    "@tiptap/starter-kit": "2.27.3",
+    "@tiptap/extension-link": "2.27.3",
+    "@tiptap/extension-underline": "2.27.3",
+    "@tiptap/extension-task-list": "2.27.3",
+    "@tiptap/extension-task-item": "2.27.3",
+    "@tiptap/extension-table": "2.27.3",
+    "@tiptap/extension-table-row": "2.27.3",
+    "@tiptap/extension-table-cell": "2.27.3",
+    "@tiptap/extension-table-header": "2.27.3",
+    "@tiptap/extension-placeholder": "2.27.3",
+    "parse5": "8.1.1",
+    "@tiptap/extension-code": "2.27.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "buffer": "6.0.3",
+    "path-browserify": "1.0.1"
+  },
+  "optionalDependencies": {
+    "electron": "45.2.3"
+  },
+  "build": {
+    "appId": "com.astratera.kodex",
+    "productName": "Astratera Kodex",
+    "copyright": "Astratera-DND",
+    "directories": {
+      "output": "release"
+    },
+    "asar": true,
+    "compression": "maximum",
+    "files": [
+      "package.json",
+      "electron/**/*",
+      "src/**/*",
+      "renderer/**/*",
+      "!renderer/dist/*.map",
+      "!**/*.md",
+      "!**/test/**",
+      "!node_modules/electron/**",
+      "!node_modules/@electron/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "electron/icon.ico"
+    },
+    "portable": {
+      "artifactName": "Astratera-Kodex-${version}-portable.exe"
+    },
+    "electronVersion": "45.2.3"
+  }
+}

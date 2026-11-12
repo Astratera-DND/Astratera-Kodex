@@ -1,0 +1,21 @@
+/** Builds the drop-in folder for the web server: dist-online/kodex/ (and a zip next to the project). Usage: node scripts/pack-online.js [outfile.zip] */
+const fs = require("fs"), path = require("path"), cp = require("child_process");
+const root = path.join(__dirname, ".."); const out = path.join(root, "dist-online", "kodex");
+const version = require("../package.json").version;
+fs.rmSync(path.join(root, "dist-online"), { recursive: true, force: true });
+const copy = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); };
+for (const f of ["_lib.php", "api.php", "asset.php", "sync.php", "index.php", ".htaccess", "README-INSTALL.txt"]) copy(path.join(root, "online", f), path.join(out, f));
+copy(path.join(root, "online", "kodex-config.sample.php"), path.join(out, "kodex-config.sample.php"));
+copy(path.join(root, "online", "data", ".htaccess"), path.join(out, "data", ".htaccess"));
+fs.mkdirSync(path.join(out, "data", "workspace"), { recursive: true });
+fs.writeFileSync(path.join(out, "data", "workspace", "PUT-YOUR-WORKSPACE-FILES-HERE.txt"), "Upload the CONTENT of your Kodex workspace folder here (codex.json, pages/, assets/, ...).\n");
+copy(path.join(root, "online", "app", "index.html"), path.join(out, "app", "index.html"));
+copy(path.join(root, "renderer", "styles.css"), path.join(out, "app", "styles.css"));
+copy(path.join(root, "renderer", "icon-64.png"), path.join(out, "app", "icon-64.png"));
+copy(path.join(root, "renderer", "dist", "bundle.js"), path.join(out, "app", "dist", "bundle.js"));
+copy(path.join(root, "renderer", "dist", "engine.js"), path.join(out, "app", "dist", "engine.js"));
+fs.writeFileSync(path.join(out, "VERSION"), version + "\n");
+const zip = path.resolve(process.argv[2] || path.join(root, "..", `astratera-kodex-online-v${version}.zip`));
+fs.rmSync(zip, { force: true });
+cp.execFileSync("zip", ["-qr", zip, "kodex"], { cwd: path.join(root, "dist-online") });
+console.log("packed", out, "->", zip);

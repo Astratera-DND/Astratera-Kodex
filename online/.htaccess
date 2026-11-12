@@ -1,0 +1,26 @@
+# Kodex online
+DirectoryIndex index.php
+<IfModule mod_autoindex.c>
+    Options -Indexes
+</IfModule>
+# internal PHP files (_lib.php, kodex-config.php) are never called directly
+<FilesMatch "^(_.*|kodex-config)\.php$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "same-origin"
+</IfModule>
+# the app page and the API are never cached; the (versioned) scripts and styles may be
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType application/javascript "access plus 1 hour"
+    ExpiresByType text/css "access plus 1 hour"
+</IfModule>
