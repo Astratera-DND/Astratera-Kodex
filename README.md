@@ -1,8 +1,18 @@
-# Astratera Kodex
+<p align="center">
+  <img src="electron/KodexBanner.png" alt="Astratera Kodex">
+</p>
+
+
+<h1 align="center">Astratera Kodex</h1>
+
+<p align="center">
+
 
 **Your campaign's brain.** Kodex is a quiet, fast notebook for game masters: every NPC, planet, faction and plot thread in one place, linked together, searchable in a blink – and ready when the players do the unexpected.
 
 It runs on your own computer (no account, no cloud, no subscription). Your campaign is just a folder of files that you own. Kodex is the lore companion of **Astratera Kurator**, the session-notes tool.
+
+</p>
 
 *The screenshots below use a made-up demo campaign, "The Cassiopeia Drift".*
 
