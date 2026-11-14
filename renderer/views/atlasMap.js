@@ -339,6 +339,11 @@ export function mountAtlasMap(host, { rootId = null, peek, go, create }) {
   const drawPanel = () => {
     if (dead) return; const keep = panel.scrollTop;
     panel.innerHTML = routeSection() + selSection() + traySection() + spaceSection() + travelSection(); panel.scrollTop = keep;
+    { // nothing on this map yet: say what to do, right on the canvas
+      let hint = stage.querySelector(".cx-am-empty"); const todo = kidsOf(rootId).filter((c) => !c.map), placed = kidsOf(rootId).length - todo.length;
+      if (todo.length && !placed) { if (!hint) { hint = document.createElement("div"); hint.className = "cx-am-empty"; stage.appendChild(hint); } hint.innerHTML = `<b>Nothing is on this map yet.</b><span class="cx-dim">Drag places from the list on the right onto the canvas, or let Kodex lay them out.</span><button type="button" class="cx-btn cx-btn-primary" data-empty-arrange>Place ${todo.length} ${todo.length === 1 ? "place" : "places"} for me</button>`; hint.querySelector("[data-empty-arrange]").onclick = async () => { await arrange(kidsOf(rootId).filter((c) => !c.map)); }; }
+      else if (hint) hint.remove();
+    }
     const sel = S.sel ? cx.pages.get(S.sel) : null;
     panel.querySelectorAll("[data-rpick]").forEach((r) => (r.onclick = () => { S.selRoute = r.dataset.rpick; S.sel = null; drawPanel(); schedule(); }));
     panel.querySelectorAll("[data-pick]").forEach((r) => (r.onclick = () => { S.sel = r.dataset.pick; drawPanel(); schedule(); }));

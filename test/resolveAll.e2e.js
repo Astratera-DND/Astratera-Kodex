@@ -9,8 +9,8 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   await page.goto(`http://127.0.0.1:${port}/?token=t`); await page.waitForSelector(".cx-home");
   const P = (t) => ({ type: "paragraph", content: [{ type: "text", text: t }] });
   const mk = (pg) => page.evaluate(async (pg) => { pg = { id: crypto.randomUUID(), kind: "page", parentId: null, tags: [], props: [], relations: [], doc: { type: "doc", content: [{ type: "paragraph" }] }, ...pg }; await fetch("/api/page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pg) }); return pg.id; }, pg);
-  await mk({ title: "Vladi", type: "npc" }); const war = await mk({ title: "Warborn", type: "folk" });
-  const raw = [P("Test text Vladi,"), { type: "blockquote", content: [P("Saying")] }, P("Alter: 130 Jahre,"), P("Rasse:  Warborn"), P("Historie: "), { type: "bulletList", content: [{ type: "listItem", content: [P("Test")] }] }];
+  await mk({ title: "Vladi", type: "npc" }); const war = await mk({ title: "Stormborn", type: "folk" });
+  const raw = [P("Test text Vladi,"), { type: "blockquote", content: [P("Saying")] }, P("Alter: 130 Jahre,"), P("Rasse:  Stormborn"), P("Historie: "), { type: "bulletList", content: [{ type: "listItem", content: [P("Test")] }] }];
   const npc = await mk({ title: "Test NPC", type: "npc", doc: { type: "doc", content: raw } });
   await page.evaluate(() => window.cx.reloadPages());
   const open = async (id) => { await page.evaluate((id) => window.codexApp.openPage(id), id); await page.waitForSelector(".cx-prose"); await page.waitForTimeout(500); };
@@ -33,7 +33,7 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   const u = await docJson(); check("one Ctrl+Z restores the text (blockquote, Alter, Rasse, no mention)", names(u).join() === "paragraph,blockquote,paragraph,paragraph,paragraph,bulletList" && !JSON.stringify(u).includes("pageMention"), names(u).join() + " " + JSON.stringify(u).slice(0, 200));
 
   // soft line breaks inside one paragraph, nothing selected (= the whole page)
-  const npc2 = await mk({ title: "Second NPC", type: "npc", doc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Vladi was here" }, { type: "hardBreak" }, { type: "text", text: "Alter: 44" }, { type: "hardBreak" }, { type: "text", text: "Rasse: Warborn" }, { type: "hardBreak" }, { type: "text", text: "Geheimnisse: sie lügt" }] }] } });
+  const npc2 = await mk({ title: "Second NPC", type: "npc", doc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Vladi was here" }, { type: "hardBreak" }, { type: "text", text: "Alter: 44" }, { type: "hardBreak" }, { type: "text", text: "Rasse: Stormborn" }, { type: "hardBreak" }, { type: "text", text: "Geheimnisse: sie lügt" }] }] } });
   await page.evaluate(() => window.cx.reloadPages()); await open(npc2);
   await page.click(".cx-prose"); await page.keyboard.press("Control+Home"); await page.keyboard.press("Alt+r"); await page.waitForTimeout(900);
   const j2 = await docJson(); check("with nothing selected the whole page is resolved (line breaks → lines, Geheimnisse → Secrets section)", names(j2).join() === "paragraph,toggle:secrets" && await page.evaluate((w) => window.codexApp.view.raceId() === w && window.codexApp.view.ageText() === "44", war), names(j2).join() + JSON.stringify(j2).slice(0, 300));

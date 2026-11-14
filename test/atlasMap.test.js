@@ -9,7 +9,7 @@ ok(JSON.stringify(M.normSpace({ ar: 1.5, size: "300", unit: " km ", image: "asse
 ok(M.normSpace({ ar: 99, size: -5 }).ar === 5 && !("size" in M.normSpace({ ar: 99, size: -5 })) && M.normSpace({}) === null && M.normSpace({ unit: " " }) === null, "space limits, empty = null");
 ok(M.canvasAr({ type: "region" }) === 1.4 && M.canvasAr({ type: "planet", space: { ar: 2 } }) === 2 && M.canvasAr({ type: "nonsense" }) === 1, "canvas proportions: own, else per type");
 
-// ---- a small world:  Sol (system, canvas 1000 000 km? no: 40 AU wide) > Terra (planet at 0.5/0.5, s 0.2) > Karthy (city at .25,.5) and Dura (city at .75,.5); Mars at 0.9/0.5
+// ---- a small world:  Sol (system, canvas 1000 000 km? no: 40 AU wide) > Aldoria (planet at 0.5/0.5, s 0.2) > Karthy (city at .25,.5) and Dura (city at .75,.5); Mars at 0.9/0.5
 const metas = [
   { id: "sol", type: "system", placeParent: null, map: { x: 0.5, y: 0.5, s: 0.4, shape: "circle" }, space: { size: 40, unit: "AU" } },
   { id: "terra", type: "planet", placeParent: "sol", map: { x: 0.5, y: 0.5, s: 0.2, shape: "circle" }, space: { size: 12742, unit: "km" } },
@@ -24,7 +24,7 @@ ok(M.chainOf(by, "karthy").join() === "karthy,terra,sol,", "chain ends with the 
 let d = M.distance(by, "karthy", "dura");
 ok(d.canvas === "terra" && near(d.frac, 0.5) && near(d.value, 6371) && d.unit === "km", "two cities on one planet: " + JSON.stringify(d));
 d = M.distance(by, "terra", "mars"); ok(d.canvas === "sol" && near(d.frac, 0.4) && near(d.value, 16) && d.unit === "AU", "two planets in one system: " + JSON.stringify(d));
-// across canvases: Karthy is at 0.25 of Terra (s .2, centred at .5) = .5 + (.25-.5)*.2 = 0.45 in Sol's canvas; Olympus is at .9 + 0 = .9 → .45 apart = 18 AU
+// across canvases: Karthy is at 0.25 of Aldoria (s .2, centred at .5) = .5 + (.25-.5)*.2 = 0.45 in Sol's canvas; Olympus is at .9 + 0 = .9 → .45 apart = 18 AU
 d = M.distance(by, "karthy", "olympus"); ok(d.canvas === "sol" && near(d.frac, 0.45) && near(d.value, 18), "cities on different planets are measured in the system canvas: " + JSON.stringify(d));
 ok(near(M.worldPos(by, "karthy", "sol").x, 0.45) && near(M.worldPos(by, "karthy", "terra").x, 0.25), "world position");
 ok(M.distance(by, "karthy", "nomap") === null, "a place without a position has no distance");
@@ -74,10 +74,10 @@ ok(JSON.stringify([...M.autoPlace(todo, [], 1.6).entries()]) === JSON.stringify(
 // ---- routes across maps (two systems)
 {
   const mm = (id, type, x, y, parent, extra = {}) => [id, { id, type, placeParent: parent || null, map: { x, y, s: 0.2, shape: "circle" }, ...extra }];
-  // root canvas: 10 ly wide (ar 1.6) > Sol (system, canvas 40 AU, at .2/.5, s .2) > Terra (planet) > Karthy (city); Vega (system at .8/.5) > Lyra (planet) > Dura (city); Dock in Sol; Hub in Vega
+  // root canvas: 10 ly wide (ar 1.6) > Sol (system, canvas 40 AU, at .2/.5, s .2) > Aldoria (planet) > Karthy (city); Vega (system at .8/.5) > Lyra (planet) > Dura (city); Dock in Sol; Hub in Vega
   const by = new Map([mm("Sol", "system", 0.2, 0.5, null, { space: { size: 40, unit: "AU", ar: 1 } }), mm("Vega", "system", 0.8, 0.5, null, { space: { size: 40, unit: "AU", ar: 1 } }),
-    mm("Terra", "planet", 0.5, 0.5, "Sol", { space: { size: 12000, unit: "km", ar: 1 } }), mm("Lyra", "planet", 0.5, 0.5, "Vega"),
-    mm("Karthy", "city", 0.5, 0.5, "Terra", { routes: [{ id: "x1", to: "Dura", kind: "air" }] }), mm("Dura", "city", 0.5, 0.5, "Lyra"), mm("Dock", "location", 0.9, 0.5, "Sol", { routes: [{ id: "x2", to: "Hub", kind: "air" }] }), mm("Hub", "location", 0.1, 0.5, "Vega")]);
+    mm("Aldoria", "planet", 0.5, 0.5, "Sol", { space: { size: 12000, unit: "km", ar: 1 } }), mm("Lyra", "planet", 0.5, 0.5, "Vega"),
+    mm("Karthy", "city", 0.5, 0.5, "Aldoria", { routes: [{ id: "x1", to: "Dura", kind: "air" }] }), mm("Dura", "city", 0.5, 0.5, "Lyra"), mm("Dock", "location", 0.9, 0.5, "Sol", { routes: [{ id: "x2", to: "Hub", kind: "air" }] }), mm("Hub", "location", 0.1, 0.5, "Vega")]);
   const root = { size: 10, unit: "ly", ar: 1.6 };
   const all = M.routesOn(by, null); ok(all.length === 2 && all.every((r) => r.canvas === null), "routes between cities of two systems are drawn on the common canvas (All systems)");
   const r1 = all.find((r) => r.a === "Karthy"); ok(near(r1.pa.x, 0.2) && near(r1.pa.y, 0.5) && near(r1.pb.x, 0.8), "an end deep inside a system is taken at its true position on the common canvas: " + JSON.stringify([r1.pa, r1.pb]));
@@ -87,6 +87,6 @@ ok(JSON.stringify([...M.autoPlace(todo, [], 1.6).entries()]) === JSON.stringify(
   by.get("Dock").routes.push({ id: "x3", to: "Karthy", kind: "road" });
   const d4 = M.routeDistance(by, "Dock", "Dura", root); ok(d4 && d4.exact && d4.path.join() === "Dock,Karthy,Dura" && d4.value > 6 && d4.value < 6.001, "chains over several maps: " + JSON.stringify(d4 && [d4.path, d4.value]));
   ok(M.routeDistance(by, "Dock", "Karthy", { }).canvas === "Sol" && M.routeDistance(by, "Dock", "Karthy", {}).unit === "AU", "inside one system the road is measured in that system's unit");
-  ok(M.routeDistance(by, "Terra", "Hub", root) === null && M.routeDistance(by, "Hub", "Dura", root).path.join() === "Hub,Dock,Karthy,Dura", "no road from the place itself = no distance; Hub → Dura goes over three roads");
+  ok(M.routeDistance(by, "Aldoria", "Hub", root) === null && M.routeDistance(by, "Hub", "Dura", root).path.join() === "Hub,Dock,Karthy,Dura", "no road from the place itself = no distance; Hub → Dura goes over three roads");
 }
 console.log(n + " atlas map checks passed");

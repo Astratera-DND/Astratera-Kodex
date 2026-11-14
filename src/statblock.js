@@ -69,7 +69,7 @@ function diceAvg(expr) {
 const entry = (name = "", text = "") => ({ name: str(name), text: str(text) });
 const entries = (l) => (Array.isArray(l) ? l.filter((e) => e && typeof e === "object").map((e) => entry(e.name, e.text)) : []);
 
-/** The default stat block: the Villager of the 2024 Monster Manual. */
+/** The default stat block: a plain villager (AC 10, a handful of hit points, challenge 0). */
 function villager() {
   return normalize({
     name: "Villager", size: "Medium", type: "Humanoid", tags: "Any", alignment: "Neutral",

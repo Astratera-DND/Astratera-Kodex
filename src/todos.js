@@ -7,7 +7,7 @@
  *     templates: [{ id, name, icon, color, groups: [node] }]  node = { id, name, kind|null, optional, off (left unticked by default), children: [node] } (any depth, max 5 levels; a node without a kind takes its parent's)
  *     lists:     [{ id, name, templateId, color, icon, kind|null, due, groups: [{ id, name, kind, parent|null }], archived, archivedAt, snoozeUntil, createdAt }]
  *                  due = { mode: "session", session: id } | { mode: "date", date } | { mode: "none" }
- *     items:     [{ id, list, group|null, text, type: "task"|"decision"|"head"|"note", done, doneAt, level 0-3, order, effort: ""|"s"|"m"|"l", now, later, pages: [pageId], createdAt, updatedAt }] }
+ *     items:     [{ id, list, group|null, also?: [{ list, group|null }] (linked into other lists – one item, shown in several places), text, type: "task"|"decision"|"head"|"note", done, doneAt, level 0-3, order, effort: ""|"s"|"m"|"l", now, later, pages: [pageId], createdAt, updatedAt }] }
  *
  * The Inbox is the built-in list with the id "inbox" (it is not stored in `lists`, its items have list: "inbox").
  * A group belongs to ONE list (so a template can have optional groups and a list can add its own), has a work kind and may have sub-groups (parent).
@@ -118,11 +118,18 @@ function normDoc(doc) {
 }
 function docMentions(doc) { const out = []; (function w(n) { if (!n) return; if (n.type === "pageMention" && n.attrs && n.attrs.id && !out.includes(n.attrs.id)) out.push(n.attrs.id); for (const c of n.content || []) w(c); })(doc); return out; }
 
+/** Extra places an item is shown in ("linked into" another list / group): [{ list, group|null }], never the Inbox, never its own place. */
+function normAlso(raw, home, homeGroup) {
+  const out = []; const seen = new Set([home + "|" + (homeGroup || "")]);
+  for (const a of Array.isArray(raw) ? raw : []) { const list = str(a && a.list); if (!list || list === INBOX) continue; const group = a.group ? str(a.group) : null; const k = list + "|" + (group || ""); if (seen.has(k)) continue; seen.add(k); out.push({ list, group }); if (out.length >= 8) break; }
+  return out;
+}
 function normItem(raw, i) {
   const r = raw || {}; const now = new Date().toISOString(); const doc = normDoc(r.doc); const prio = Math.max(-PRIO_MAX, Math.min(PRIO_MAX, Math.round(Number(r.prio)) || 0));
   const text = doc ? docToText(doc).replace(/\r/g, "").slice(0, 4000) : str(r.text).replace(/\r/g, "").replace(/\n+/g, " ").slice(0, 600);
   const pages = doc ? [...new Set([...linkIds(text), ...docMentions(doc)])] : linkIds(text);
-  return { id: str(r.id) || newId("i"), list: str(r.list) || INBOX, group: r.group ? str(r.group) : null, text, ...(doc ? { doc } : {}), ...(prio ? { prio } : {}), type: TYPES.includes(r.type) ? r.type : "task", done: !!r.done && (r.type === undefined || r.type === "task" || r.type === "decision"),
+  const home = str(r.list) || INBOX, homeGroup = r.group ? str(r.group) : null; const also = normAlso(r.also, home, homeGroup);
+  return { id: str(r.id) || newId("i"), list: home, group: homeGroup, text, ...(also.length ? { also } : {}), ...(doc ? { doc } : {}), ...(prio ? { prio } : {}), type: TYPES.includes(r.type) ? r.type : "task", done: !!r.done && (r.type === undefined || r.type === "task" || r.type === "decision"),
     doneAt: r.done ? r.doneAt || now : null, level: Math.max(0, Math.min(3, Number(r.level) | 0)), order: Number.isFinite(r.order) ? r.order : i, effort: EFFORT.includes(r.effort) ? r.effort : "", now: !!r.now, later: !!r.later,
     pages, createdAt: r.createdAt || now, updatedAt: r.updatedAt || now };
 }
@@ -138,12 +145,12 @@ function normTemplate(t) {
 /** Raw file content (or nothing) -> a complete, valid document. A missing file / missing kinds / templates are filled with the defaults. */
 function normalize(raw) {
   const r = raw && typeof raw === "object" ? raw : {}; const had = (k) => Array.isArray(r[k]) && r[k].length;
-  return { version: 1,
+  return cleanLinks({ version: 1,
     sessions: (Array.isArray(r.sessions) ? r.sessions : []).map(normSession).filter((s) => s.date),
     kinds: (had("kinds") ? r.kinds : defaultKinds()).map(normKind),
     templates: (Array.isArray(r.templates) && (r.templates.length || r.templatesSeeded) ? r.templates : defaultTemplates()).map(normTemplate), templatesSeeded: true,
     lists: (Array.isArray(r.lists) ? r.lists : []).map(normList),
-    items: (Array.isArray(r.items) ? r.items : []).map(normItem) };
+    items: (Array.isArray(r.items) ? r.items : []).map(normItem) });
 }
 
 
@@ -239,6 +246,17 @@ function applyOps(data, ops) {
       const d = defaultTemplates().map(normTemplate); const ids = new Set(d.map((t) => t.id)); data.templates = [...d, ...data.templates.filter((t) => !ids.has(t.id))];
     }
   }
+  cleanLinks(data);
+  return data;
+}
+/** Links into lists that are gone are dropped; links into a group that is gone fall back to the list itself. */
+function cleanLinks(data) {
+  const lists = new Map(data.lists.map((l) => [l.id, l]));
+  for (const it of data.items) {
+    if (!it.also || !it.also.length) continue;
+    const fixed = normAlso(it.also.filter((a) => lists.has(a.list)).map((a) => ({ list: a.list, group: a.group && lists.get(a.list).groups.some((g) => g.id === a.group) ? a.group : null })), it.list, it.group || null);
+    if (fixed.length) it.also = fixed; else delete it.also;
+  }
   return data;
 }
 /** An order value that puts a new entry at the end of its container (list + group). */
@@ -291,6 +309,13 @@ const kindById = (data, id) => data.kinds.find((k) => k.id === id) || null;
 const isTask = (it) => it.type === "task" || it.type === "decision";
 const itemsOfList = (data, listId) => data.items.filter((i) => i.list === listId).sort((a, b) => a.order - b.order);
 const byOrder = (a, b) => a.order - b.order;
+/** Items whose HOME is this container (list root when group is null, else the group). */
+const itemsAt = (data, listId, groupId) => data.items.filter((i) => i.list === listId && (i.group || null) === (groupId || null));
+/** Items of OTHER places that are linked into this container. */
+const linkedAt = (data, listId, groupId) => data.items.filter((i) => i.also && i.also.some((a) => a.list === listId && (a.group || null) === (groupId || null)));
+/** Every item that belongs to a list: at home in it, or linked into it. */
+const itemsIn = (data, listId) => data.items.filter((i) => i.list === listId || (i.also && i.also.some((a) => a.list === listId)));
+const isLinkedHere = (it, listId, groupId) => !(it.list === listId && (it.group || null) === (groupId || null));
 /** Rank for a flat list (By kind): ★ first, then higher priority, then the manual order. */
 const byRank = (a, b) => (b.now ? 1 : 0) - (a.now ? 1 : 0) || (b.prio || 0) - (a.prio || 0) || a.order - b.order;
 /**
@@ -320,8 +345,9 @@ function dueOf(data, list) {
   if (list.due.mode === "date") return { date: list.due.date, source: "date", session: null };
   return { date: null, source: null, session: null };
 }
-function stats(data, listId) {
-  let open = 0, done = 0, now = 0; for (const i of data.items) if (i.list === listId && isTask(i)) { if (i.done) done++; else { open++; if (i.now) now++; } }
+/** Counts of a list. By default only items at home in it (so that sums over all lists count every item once); `withLinked` adds the items linked into it. */
+function stats(data, listId, withLinked = false) {
+  let open = 0, done = 0, now = 0; for (const i of withLinked ? itemsIn(data, listId) : data.items) if ((withLinked || i.list === listId) && isTask(i)) { if (i.done) done++; else { open++; if (i.now) now++; } }
   return { open, done, total: open + done, now };
 }
 /** Sessions that have not happened yet (today counts as upcoming), soonest first. */
@@ -439,5 +465,5 @@ function setPageTask(doc, key, checked) {
 
 module.exports = {
   groupColor,  moveGroup,  destinations, rankDestinations, splitBang,  PRIO_MAX, byRank, arrange,  docToText, isPlainDoc, normDoc, docMentions, INBOX, COLORS, TYPES, EFFORT, EFFORT_LABEL, newId, isDate, todayStr, ymd, daysBetween, addDays, fmtDate, inDays, weekday, MONTHS, WEEKDAYS, defaultKinds, defaultTemplates, normalize, applyOps, cloneTree, freshTree, treeFlat, treeFind, treeHeight, treeTop, treeMove, treeInsert, treeRemove, treeSet, MAX_DEPTH, descendants, nextOrder, orderBetween,
-  linkIds, toTyped, fromTyped, parsePaste, listById, sessionById, kindById, isTask, itemsOfList, byOrder, dueOf, stats, upcomingSessions, nextSession, nextDate, needsReview, onDay, itemsLinking, kindOf, colorOf,
+  linkIds, toTyped, fromTyped, parsePaste, listById, sessionById, kindById, isTask, itemsOfList, byOrder, itemsAt, linkedAt, itemsIn, isLinkedHere, cleanLinks, dueOf, stats, upcomingSessions, nextSession, nextDate, needsReview, onDay, itemsLinking, kindOf, colorOf,
   listFromTemplate, templateFromList, pageTasks, setPageTask };

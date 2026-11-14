@@ -3,6 +3,7 @@ import { presentHere } from "../src/places.js";
 import { mergeRoles, templateFor } from "../src/editor/roles.js";
 import * as TL from "../src/timeline.js";
 import * as TD from "../src/todos.js";
+import { iconHtml } from "./icons.js";
 
 async function call(method, url, body, raw) {
   const res = await fetch(url, { method, headers: body && !raw ? { "Content-Type": "application/json" } : undefined, body: raw ? body : body ? JSON.stringify(body) : undefined });
@@ -41,6 +42,8 @@ export const api = {
   deleteDcCheck: (id) => call("DELETE", "/api/dcchecks/" + id),
   workspaces: () => call("GET", "/api/workspaces"),
   workspaceAct: (act, body) => call("POST", "/api/workspaces/" + act, body || {}),
+  hotkeys: () => call("GET", "/api/hotkeys"),
+  setHotkeys: (patch) => call("POST", "/api/hotkeys", patch),
   todoGet: () => call("GET", "/api/todos"),
   todoOps: (ops) => call("POST", "/api/todos/ops", { ops }),
   pageTasks: () => call("GET", "/api/todos/pagetasks"),
@@ -342,9 +345,9 @@ export function askChoice({ title, body = "", choices = [] } = {}) {
 export const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 /** What stands for a page next to its name (mentions, lists, cards, pickers): its emoji; without one its cover image as a small thumbnail; without either the default page icon. Returns HTML. */
 export function pageIconHtml(p) {
-  if (p && p.icon) return `<span data-emoji>${esc(p.icon)}</span>`;
+  if (p && p.icon) return /^:[a-z0-9-]+:$/.test(p.icon) ? `<span data-emoji>${iconHtml(p.icon)}</span>` : `<span data-emoji>${esc(p.icon)}</span>`; // a chosen Kodex icon is drawn here: the editor's text is never swapped automatically
   if (p && p.cover && p.cover.src) return `<span class="cx-thumb cx-thumb-ico" style="background-image:url('${esc(cx.assetUrl(p.cover.src))}');background-position:center ${p.cover.posY != null ? Number(p.cover.posY) || 0 : 50}%"></span>`;
-  return "📄";
+  return iconHtml("📄");
 }
 export const fold = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 

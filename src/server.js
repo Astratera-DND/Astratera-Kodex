@@ -367,6 +367,18 @@ function createServer({ workspaceDir, rendererDir, token = crypto.randomBytes(16
           if (act === "open" && b.dir && !WSM.isWorkspace(b.dir)) return json(res, 404, { error: "That folder is gone or is not a workspace" });
           json(res, 202, { ok: true }); setTimeout(() => { Promise.resolve(workspaceHost[act === "save-as" ? "saveAs" : act](act === "open" ? b.dir || null : String(b.name || "").trim())).catch((e) => console.error("workspace switch failed", e)); }, 60); return;
         }
+        // Notion import: the desktop app asks for the two folders itself (File › Import Notion export…); this is the Home screen button
+        if (route === "import-notion" && req.method === "POST") {
+          if (!workspaceHost || !workspaceHost.importNotion) return json(res, 400, { error: "The Notion import is part of the desktop app (File › Import Notion export…)." });
+          json(res, 202, { ok: true }); setTimeout(() => { Promise.resolve(workspaceHost.importNotion()).catch((e) => console.error("notion import failed", e)); }, 60); return;
+        }
+        // global hotkeys of the desktop app (quick idea / quick to-do from anywhere) – the host (Electron) keeps them in its config file
+        if (route === "hotkeys" && req.method === "GET") return json(res, 200, workspaceHost && workspaceHost.hotkeys ? { available: true, ...workspaceHost.hotkeys() } : { available: false });
+        if (route === "hotkeys" && req.method === "POST") {
+          if (!workspaceHost || !workspaceHost.setHotkeys) return json(res, 400, { error: "Global hotkeys are only available in the desktop app" });
+          const b = JSON.parse((await body(req)).toString() || "{}"); const patch = {}; for (const k of ["idea", "todo"]) if (typeof b[k] === "string") patch[k] = b[k].trim().slice(0, 60);
+          return json(res, 200, { ok: true, ...workspaceHost.setHotkeys(patch) });
+        }
         // DC checks (workspace-level, Kurator's model – src/dcCheck.js)
         if (route === "dcchecks" && req.method === "GET") return json(res, 200, { checks: ws.dcChecks(), usage: ws.dcCheckUsage() });
         if (route === "dcchecks" && req.method === "POST") return json(res, 200, ws.saveDcCheck({ ...JSON.parse((await body(req)).toString() || "{}"), id: undefined }));

@@ -1,7 +1,7 @@
 {
   "name": "astratera-kodex",
   "productName": "Astratera Kodex",
-  "version": "0.37.0",
+  "version": "0.39.1",
   "description": "Astratera Kodex: a lore and worldbuilding workspace for DMs. Notion-like editor, local files, Notion import, companion to Astratera Kurator.",
   "author": "Astratera-DND",
   "main": "electron/main.js",

@@ -23,6 +23,12 @@ export function ico(name, cls = "") {
   const b = BODY[name]; if (!b) return "";
   return `<span class="cx-i ${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke-linecap="butt" stroke-linejoin="miter">${b}</svg></span>`;
 }
+/** Markup for an icon value that may be a ":name:" Kodex icon, an emoji we have an icon for, or any other emoji (kept as written). For places the automatic swap does not reach (inside the editor). */
+export function iconHtml(v) {
+  const t = String(v == null ? "" : v).trim(); if (!t) return "";
+  const m = /^:([a-z0-9-]+):$/.exec(t); if (m) return names.has(m[1]) ? ico(m[1]) : "";
+  return icoFor(t) || t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
 /** A big version for empty states / the home screen: the icon with a soft light at the bottom of its lines. */
 export const icoBig = (name, size = 96) => `<span class="cx-i-big" style="--s:${size}px">${ico(name)}</span>`;
 /** The icon for an emoji (HTML), or "" when there is none. */
@@ -51,6 +57,7 @@ function swapText(node) {
   while ((m = RE.exec(t))) {
     const name = m[1] ? m[1] : EMOJI[m[0].replace(/️/g, "")];
     if (!name || !names.has(name)) continue; // ":10:" or an unknown shortcode stays text
+    if (!m[1] && (t[m.index - 1] === "\u200d" || t[m.index + m[0].length] === "\u200d" || /[\u{1F3FB}-\u{1F3FF}]/u.test(t[m.index + m[0].length] || ""))) continue; // part of a longer emoji (👩‍🚀 = woman + rocket, a skin tone …): stays as it is
     if (m.index > last) frag.appendChild(document.createTextNode(t.slice(last, m.index)));
     const span = document.createElement("span"); span.innerHTML = ico(name); frag.appendChild(span.firstChild); last = m.index + m[0].length; any = true;
   }

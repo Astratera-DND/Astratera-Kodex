@@ -81,7 +81,7 @@ function todoHits(q, listId) {
   const words = fold(q).split(/\s+/).filter(Boolean); const t = cx.todos;
   const plain = (i) => String(i.text || "").replace(/⟦([\w-]+)⟧/g, (m, id) => { const p = cx.pages.get(id); return "@" + (p ? p.title || "Untitled" : "page"); });
   const where = (i) => { const l = i.list === "inbox" ? null : t.lists.find((x) => x.id === i.list); const g = l && i.group ? l.groups.find((x) => x.id === i.group) : null; return { list: l ? l.name : "Inbox", group: g ? g.name : "" }; };
-  const rows = t.items.filter((i) => (!listId || i.list === listId) && (i.list === "inbox" || t.lists.some((l) => l.id === i.list)) && (i.type !== "head") && (!words.length || words.every((w) => fold(plain(i) + " " + where(i).list + " " + where(i).group).includes(w))));
+  const rows = t.items.filter((i) => (!listId || i.list === listId || (i.also || []).some((x) => x.list === listId)) && (i.list === "inbox" || t.lists.some((l) => l.id === i.list)) && (i.type !== "head") && (!words.length || words.every((w) => fold(plain(i) + " " + where(i).list + " " + where(i).group).includes(w))));
   rows.sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (b.now ? 1 : 0) - (a.now ? 1 : 0) || (b.prio || 0) - (a.prio || 0) || a.order - b.order);
   return rows.slice(0, 80).map((i) => { const w = where(i); const first = plain(i).split("\n")[0]; return { title: (i.done ? "✓ " : "") + (first.length > 110 ? first.slice(0, 110) + "…" : first), snippet: (listId ? "" : w.list) + (w.group ? (listId ? "" : " › ") + w.group : ""), icon: i.done ? "☑️" : i.now ? "★" : "☐", badge: i.type === "decision" ? "decision" : (i.prio > 0 ? "▲".repeat(i.prio) : i.prio < 0 ? "▼".repeat(-i.prio) : ""), badgeColor: i.prio > 0 ? "orange" : "gray", todoId: i.id }; });
 }

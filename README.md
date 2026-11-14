@@ -1,590 +1,184 @@
 # Astratera Kodex
 
-> Formerly *Astratera Codex*. Existing workspaces keep working unchanged (the settings file is still `codex.json`; the desktop app moves its settings folder and default workspace over automatically).
+**Your campaign's brain.** Kodex is a quiet, fast notebook for game masters: every NPC, planet, faction and plot thread in one place, linked together, searchable in a blink – and ready when the players do the unexpected.
 
-A Notion-style lore and worldbuilding tool for tabletop campaigns – local, plain files, no account.
-Companion to **Astratera Kurator** (session notes). UI is English, your content can be any language.
+It runs on your own computer (no account, no cloud, no subscription). Your campaign is just a folder of files that you own. Kodex is the lore companion of **Astratera Kurator**, the session-notes tool.
 
-> Status: v0.12 (milestones 1–8: **Kurator export**, NPC names with suggestions / bulk actions / import–export, page cards, hidden sections): editor, lossless Notion import, pages / sidebar / tabs / search / databases, location hierarchy with Atlas, sections, ideas inbox (now with **groups**), synced blocks, page deletion, **stat blocks** (live in the Stats section, Kurator format) and **timelines** (playhead, rumors / player-related items, ranges, edit mode, event blocks in text).
+*The screenshots below use a made-up demo campaign, "The Cassiopeia Drift".*
 
-## Run it
+![The home screen](docs/img/01-home.png)
 
-```bash
-npm install          # Electron is optional; the UI also runs in a normal browser
-npm run build        # bundles renderer/app.js -> renderer/dist/bundle.js
-npm run dev -- ./my-workspace 4173   # open http://127.0.0.1:4173/?token=dev
-npm start            # desktop app (Electron)
-npm test             # editor + atlas e2e tests (needs `npm i -D playwright && npx playwright install chromium`)
-```
+---
 
-**No command line (v0.20):** on Windows double-click **`Start Kodex.bat`** – the first start installs the packages (needs [Node.js](https://nodejs.org)), later starts build the UI in about a second and open the app. Drag a workspace folder onto the file (or `"Start Kodex.bat" "D:\Worlds\Astratera"`) to open that one. macOS / Linux: `./start-kodex.sh [workspace-folder]`.
+## Getting started
 
-**Workspaces (v0.20):** the button under the brand in the sidebar (and **File › Workspace**) switches between campaigns: **Recent** workspaces (a missing folder can be removed from the list), **New workspace…** (name, then pick the parent folder – a fresh folder is made), **Open another folder…**, **Save workspace as…** (a full copy – pages, assets, backups, settings – into a new folder, then you work in the copy; the original stays unchanged and in Recent), **Rename workspace…** (the display name in `codex.json`; the folder keeps its name). Pending changes are written before the switch. In a plain browser (dev server) only *Rename* exists. Logic: `src/workspaces.js`; the desktop shell only adds the dialogs and restarts the local server on the other folder.
+1. Install [Node.js](https://nodejs.org) once (the usual "next, next, finish" installer).
+2. **Windows:** double-click **`Start Kodex.bat`**. **Mac / Linux:** run `./start-kodex.sh`.
+   The first start installs what it needs (a minute); after that it opens in a second.
+3. Choose **New campaign**, give it a name – done. A campaign is a folder; copy it to back it up.
 
-A workspace is just a folder (`codex.json`, `index.json`, `pages/<id>.json`, `assets/`, `backups/`, `trash/`). Back it up, sync it, put it in Git.
+Already have notes in Notion? Kodex can import a Notion export without losing pages, links or pictures (see *Importing* at the end).
 
-## Import from Notion (lossless)
+---
 
-In Notion: *Export → Everything → HTML (include subpages, create folders for subpages)*, unzip, then
+## Pages – everything in your world is a page
 
-```bash
-npm run import -- <unzipped export> <new workspace folder> [mapping.json]
-node test/fidelity.js <unzipped export> <workspace>   # verifies text, formatting, colours, blocks, links
-```
+Make a page for anything: an NPC, a ship, a city, a cult. Give it a **type** (NPC, Monster, Item, Location, Planet, Faction… you can invent your own), an **icon** and **tags**. Link pages while you write by typing **`@`** – the name turns into a link you can click mid-session. Type **`/`** for everything else (headings, lists, quotes, tables, pictures).
 
-Keeps Notion page ids (so existing Notion links can be migrated), formatting, colours, toggles, columns, images, audio,
-embeds, mentions, properties, covers, database rows and tag colours. `src/importer/mapping.default.json` maps Notion tags to Kodex
-page types (NPC, Monster, Location …). The report (`import-report.json`) lists everything that could not be mapped.
+### Sections – the way a DM actually reads a page
 
-## Shortcuts (Windows/Linux; Cmd on macOS)
+![An NPC page with sections](docs/img/02-npc-page.png)
 
-| | |
-|---|---|
-| Text / H1 / H2 / H3 | `Ctrl+Shift+0` / `1` / `2` / `3` |
-| To-do / bullet / numbered / toggle / code block | `Ctrl+Shift+4` / `5` / `6` / `7` / `8` |
-| New sub page | `Ctrl+Shift+9` |
-| Bold / italic / underline / strike | `Ctrl+B` / `I` / `U` / `Ctrl+Shift+S` |
-| Inline code (red, for important notes) | `Ctrl+E` |
-| Colour menu / apply last colour | `Ctrl+H` / `Ctrl+Shift+H` |
-| Link (with selection) | `Ctrl+Shift+L` |
-| Search – opens at this page's type (or everything), press again for the next scope: type → everything → this page | `Ctrl+K` (`Tab` also cycles) |
-| Search this page (press `Ctrl+K` to widen from there) | `Ctrl+F` |
-| Indent / outdent (any block, like Notion) | `Tab` / `Shift+Tab` |
-| Move block up / down, duplicate | `Ctrl+Shift+↑/↓`, `Ctrl+D` |
-| Open/close toggle, all toggles | `Ctrl+Enter`, `Ctrl+Alt+T` |
-| Tabs: new / close / switch | `Ctrl+T`, `Ctrl+W`, `Ctrl+Tab` |
-| Back / forward in a tab | `←` `→` buttons next to the tabs, `Alt+←/→`, `Ctrl+[` / `Ctrl+]`, mouse side buttons |
-| Sidebar | `Ctrl+\` |
-| **Add a section** (role picker) | `Alt+A` |
-| **Resolve selection** (link names / make timeline events; also right-click on a selection) | `Alt+R` |
-| **Pick an NPC name** at the cursor | `Alt+N` |
-| **Quick idea** – once = Inbox, press again = this page, `Ctrl+Enter` saves, `Esc` cancels | `Alt+I` |
-| **Ideas side panel** for the current page | `Alt+Shift+I` |
-| Quick idea from *any* app, also while Kurator has focus (desktop app only) | `Ctrl+Alt+I` (global; `captureHotkey` in the app's `config.json`, `""` turns it off) |
-
-Every in-app shortcut lives in `renderer/shortcuts.js` and can be overridden in `codex.json`: `"shortcuts": { "quickIdea": "Alt+J" }` (or use **Settings**: `Ctrl+,` / ⚙ in the sidebar).
-
-Typing shortcuts: `- ` `* ` `. ` bullet, `1. ` numbered, `[] ` to-do, `> ` toggle, `" ` quote, `# ` `## ` `### ` headings, `~text~` strike, `/` block menu, `@` or `[[` link a page.
-In the `@` / `[[` menu and the page picker, entities show their **cover as a small thumbnail** when they have one.
-`Shift+click` on a page link opens a side peek, `Ctrl+click` a new tab.
+A page can be split into coloured **sections**: *Appearance, Personality, Dialog, History, Secrets, Hooks…* Use the ones you like, rename them, add your own with **Alt+A**. At the table you fold away everything except what you need right now. Mark a section **hidden** (the eye) and it stays out of anything you show or export to players.
 
-Blocks: hover a block for the `+` (new block below) and the `⋮⋮` grip. Drag the grip to reorder; drop on the left or right edge of a block to
-put the two side by side in columns. Images and audio files dropped from the desktop work the same way. Click the grip for Delete / Duplicate / Turn into.
-
-## Settings (v0.15 / v0.16)
-
-`Ctrl+,` or ⚙ in the sidebar opens **Settings**:
-
-- **Shortcuts** – every app shortcut *and* the text-editor ones (bold, italic, headings, toggle list, move / duplicate block …), grouped in categories (Navigation, Tabs, Page, Text formatting, Blocks, Block actions) with a search box. *Change* → press the new keys (Ctrl or Alt is needed, or an F key). Keys already in use, and the fixed ones (copy / paste / undo, `Tab`), are refused with the reason. A text-editor key you move stops working on its old keys. *Reset* per shortcut or all. Stored in `codex.json` → `shortcuts`.
-- **Sections** – edit the section roles (name, icon, colour, aliases for auto-detection, GM-only), add or delete your own roles, and set which sections a new page of each type starts with (↑ ↓ ✕ + add, reset). Stored as differences to the defaults in `sectionRoles` / `sectionTemplates`.
+### Stat blocks
 
-**Remembered:** window position, size and maximised state (the Electron shell; a monitor that is gone brings the window back on screen), and the view of every category list (table / gallery / list, grouping, sorting, columns). Settings are saved as changes, so a second window (quick capture) with an older copy can never overwrite them.
+![A stat block](docs/img/03-stat-block.png)
 
-## Places (Atlas)
-
-Places form their own hierarchy: Universe › System › Planet › Region › City › District › Venue (type + "Part of" on the page).
-
-- **Tree (left):** click shows a place in the centre – it never moves anything. `Ctrl+click` / `Shift+click` select several; drag one or many onto a
-  place to move them in, onto **All systems** to put them at the top level, onto **Unsorted** to take them out again. Right-click for bulk actions
-  (Move into…, Set type, Open in side panel). The filter box searches the tree.
-- **Unsorted:** generic *Location* pages that were never put anywhere. A page leaves the list only when you place it (drag, menu, wizard).
-- **Sort by tags…:** looks at the tags (and "Location" links) of the unsorted places and proposes one action per group – move into the place with that
-  name, create a place named after the tag, set the type (`Planeten` → Planet), or skip. Nothing happens until Apply.
-- **Centre:** one column per sub-place with its own sub-places as cards. Click a card to read it in the **side panel** (`Open page` there goes full
-  screen, `Ctrl+click` opens a tab). Drag a card into another column to move it.
-
-Other pages (NPCs, factions, items…) say where they are with a "Location" field and show up under "Here" on the place.
-
-### Map (v0.17)
+Type **`/preset`** to drop in a ready-made monster or NPC stat block (guards, wolves, ogres, plus a set of original sci-fi creatures: drones, cyborgs, mechs) – or build one from scratch. Hit points, saves, skills and challenge rating calculate themselves.
 
-Every place with sub-places has a **Map** button next to *Board* (also on *All systems*). The idea: **every place has its own canvas**, and the places inside it are put on that canvas – the map of a planet shows its regions and cities, the map of a system its planets, the map of *All systems* the systems.
+### Places and the Atlas
 
-- **Place things:** places that are not on the map yet wait in the panel – drag them onto the canvas, click one for a free spot, or *Arrange all*. Double-click empty space to create a place right there (its type follows the parent: a planet in a system, a city in a region…). A shape is a **circle / oval**, a **rectangle** or a **pin** (a marker that stays readable when zoomed out). Drag to move, drag the square at the corner to resize (a rectangle also changes its proportions), or use the panel (shape, size). Right-click for the same; `Delete` removes it from the map (Undo offered).
-- **Zoom and nesting:** mouse wheel zooms around the pointer, drag the background to pan, `F` fits the view, `+` / `−` zoom. When a place gets big enough on screen it shows **its own sub-places inside itself**, so a parent visibly surrounds its children – zoom from a system into a planet, into a region, down to a city pin. Everything can be edited at any level. **Double-click** a place to dive into it (its own map becomes the canvas); the breadcrumb above takes you back.
-- **Scale:** under *This map* say how wide the canvas is (`300 km`, `40 AU`, `2 ly` …). The scale bar shows the scale of the place you are zooming into. Sizes of shapes are schematic – a planet drawn small in its system still has its own canvas in km.
-- **Distances and travel time:** select a place and the panel lists its distance to the other places on the canvas, nearest first, with travel times for your **travel speeds** (*Travel speeds › Edit…*, one `name, speed, unit` line each, speed per day; defaults: on foot 24 mi, riding 48 mi, sailing ship 72 mi, starship 1 ly). Places on different canvases (a city on one planet, a city on another) are measured on the canvas of the lowest place that holds both – the system. The **📏 Ruler** (or `R`) measures between any two points (snaps to places; `Shift` turns snapping off) and uses the scale of the canvas the points are on.
-- **Pictures:** *Background picture…* puts an image behind the places of a canvas (a fantasy continent, a city plan) and gives the canvas its proportions; drag the sub-places onto it.
-- Stored on the pages: `map` `{x, y, s, shape}` (position on the parent's canvas, fractions of its width/height) and `space` `{ar, size, unit, image}` (the place's own canvas). *All systems* keeps its own in `codex.json` (`atlasRoot`), travel speeds in `travelModes`. Moving a place to another parent forgets the old position. Positions are not exported to Kurator yet.
-
-- **Roads / routes (v0.18):** the **🛣 Route** tool (`T`) joins two places: click the first, then the second. They can be on the same map **or on different maps** – two cities of different systems, a planet and a station in another system (a place cannot be joined to something inside it). A route is drawn on the lowest map that holds both ends (two cities of one planet: the planet's map; two planets: the system's; cities of two systems: *All systems*), ending exactly where each place really is, and it is measured on that map. Select a place and *Routes* lists all its routes, also those drawn on another map. A route is a **road, trail, sea lane or air / space lane** (colour and dashes differ; kind and name are in the panel or the right-click menu). Click the line to select it, **drag the dots to bend it**, drag the small dot in the middle of a stretch to add a bend, double-click a bend to remove it, *Straighten* resets. The **length follows the line** (a winding road is longer than the straight one) and is shown with the travel times. Select a place and the distance list gets a second line **🛣 by road …** (shortest way over all roads of that map, with the places it passes through) next to the straight-line distance. Roads end at places – make a small pin “Crossroads” where roads meet. **By road** is the shortest way over all roads *and over several maps* (a road inside one system, a lane to the next system, a road there); parts on other maps count when those maps say how big they are. Stored as `routes: [{id, to, kind, name, via}]` on the first place (bend points are fractions of the canvas the route is drawn on, like `map`); a place that is moved to another parent loses its routes.
-- **Collection routes use the roads:** the route of an encounter collection (🧭 Route) shows the distance of every leg between place pages – along the Atlas roads when there is a way, otherwise “straight” – plus the total with travel days. (Stops that are only typed names are skipped.)
-
-## Type pages (Faction, Folk, System…)
-
-Every type page has a **＋ New …** button next to its title (also in the Table / List views); in the sidebar a **+** appears when you hover a type, and the **+** next to the *Types* heading creates a page of any type (also those without pages yet). *Synced blocks* now sits below *NPC names*.
-
-**New pages land in a group (v0.18):** a page created from a type (the **＋ New …** button, the sidebar **+**) goes into an automatically created, collapsed **group page per type** (*NPCs*, *Factions* …) in the Pages tree, so they do not float around loosely. A group is an ordinary page (marked internally with `typeGroup`) – drag the new pages anywhere afterwards, or rename / move / delete the group; deleting it just means the next new page creates a fresh one.
-
-Every type has a list page with a cover, **Gallery / Table / List** views and per-type remembered options: **Sort** (any column, A→Z / Z→A),
-**Group** (none / tag / type, group order A→Z, Z→A, largest first), **Properties** (show/hide columns such as *Lebensdauer* or *D&D*),
-**Size** (compact / medium / large) and **Colour** (rows tinted by their tag, like Notion). Native pages (e.g. systems created in the Atlas) are listed too.
-
-### Nested locations on type pages (v0.21)
-Nesting already exists: a **location card** makes the new place a child of the page it was written on (its *location*, independent of the page tree), and an NPC's **Location** relation puts it in a place. Type pages can show that hierarchy without any tags: **Group by › Location (nested)**.
-- Every place is grouped by its chain (Terra › Main Location › Sub Location), NPCs and other pages by the chain of their location. Pages without a location go to *No location*.
-- **Location levels** (in the same menu): *Top level only* (Main, Sub and the NPC in Sub all sit under *Main*), *Two / Three levels*, or *Every level* (sub groups are indented under their parent). **Ignore universes & systems** (on by default) makes a planet the top level, so *Universe › System* does not swallow everything.
-- It is computed live, so moving a place in the Atlas moves its group too – nothing goes stale like copied tags would.
-- If you want real tags as well (to filter, to export): Home › Tools › **Tag by location** adds the name of the top place (or of the page's own place / location) as a tag to every place and to every page located in one – preview first, a snapshot per page, pages that already carry the tag are skipped.
-- The **Atlas** already nests by the same hierarchy (it never used tags).
-
-## Sections (modular pages)
-
-A **section** is a top-level toggle that carries a **role** (Appearance, Personality, Dialog, History, Secrets, Hooks, Stats, Rumours, Biology …, 24 built in, incl. Age).
-It looks like a card with a role icon and a coloured edge; sections hidden from players (Secrets by default) get a red *HIDDEN* tag, ready for the player-safe export.
-Because a section *is* a toggle, everything else keeps working: fold it, drag it, put columns or images in it, search it.
-
-- **Section bar** under the page header: one chip per section (click = jump there and open it), `+ template` adds the sections your page type usually has
-  (NPC: Appearance, Personality, Dialog, History, Secrets, Hooks · Monster · Location · Faction · Folk · Item …) in that order next to what you already have,
-  `＋ Section…` picks any role (type to search; typing a new name creates your own role), `Expand all` / `Collapse all` for use at the table.
-- **Detect:** pages that already have toggles named "Visuell", "Historie", "Geheim", "Dialog", "Gerüchte" … offer *Detect n sections from your toggles*.
-  Home › Tools › *Detect sections* does it for the whole workspace with a preview (it only adds the role attribute; every page is snapshotted).
-- **Headings → sections:** a heading titled like a role ("Geschichte", "Aussehen" …) can become a section together with everything below it (up to the next heading of the same or a higher level; deeper headings stay inside, and the heading level is kept so it still looks like a heading). The section bar offers *Headings → sections (n)* for the whole page (one undo), the block menu of a heading has *Make section…* (any role – the one its title suggests is listed first), and `/section from the heading above…` / `/all headings → sections` do the same from the keyboard.
-- **Hidden from players:** every section has a lock in its top right corner (👁 shown / 🔒 hidden), also in the block menu (*Hide from players* / *Show to players*). Without a choice the role decides (Secrets is hidden, everything else shown); a choice is stored on the section (`hidden: true | false`). **Player view** in the section bar previews the page without the hidden sections. For the export: `extractSections(doc, roles)` reports `hidden`, `playerSafe(doc, roles)` returns the document without them.
-- **On import:** toggles titled like a section get their role while the Notion export is imported (only the `role` attribute is added; the report lists how many per role). `node src/importer/cli.js <export> <workspace> --headings` also turns matching headings into sections, `--no-sections` switches the detection off. (In the real campaign: 284 toggles on 118 pages.)
-- Click the role icon on a section to change its role; `/section` in the editor, or the block menu (*Make section…*), turns a toggle into one.
-- **Deep links:** `?section=history` (role id) or `?section=Historie` (role name / title) opens that section – this is what Kurator will use.
-- **The UI is English only.** New sections get the English role name ("Appearance", "History"); German titles ("Visuell", "Historie", "Lebensdauer") are only used to *recognise* sections in existing pages and are never renamed.
-- `Alt+A` adds a section from anywhere in a page.
-- Own roles, aliases and templates live in `codex.json`: `"sectionRoles": [{"id":"clues","name":"Clues","icon":"🔎","aliases":["hinweise"]}]`, `"sectionTemplates": {"npc": ["appearance","dialog","secrets"]}`.
-- For export: `src/editor/roles.js` → `extractSections(doc)` returns `[{ role, title, content }]`, `src/places.js` → `presentHere()` gives the chained "present here" list (API: `GET /api/present/<placeId>?deep=1`).
-
-## Ideas inbox
-
-Capture ideas without leaving what you are doing. **Every idea is its own rich-text field** – the same editor as a page (lists, to-dos, toggles, colours, images, `/` blocks, `@` page links), just smaller.
-
-- **`Alt+I`** opens a small box. `Ctrl+Enter` (or *Save*) saves the idea to the global **Inbox**; `Enter` is a new line, as everywhere. **Press `Alt+I` again** while the box is open and the idea goes to the **page you are on** instead; a third press switches back (or click the *Inbox* / *This page* chip). If text is selected in the editor it is pre-filled, formatting included.
-- **Source tag:** an idea captured while a page is open remembers that page; if you had text selected it also remembers the passage. The Inbox shows a small `↗ Page` tag next to the text – click it to jump back (the page opens, folded toggles unfold, the passage is selected). Ideal for *Remember for later* reminders to continue working somewhere.
-- **Kinds:** *Idea*, *Remember this session*, *Remember for later* – pick one in the box (default: Idea). The Inbox can be filtered by kind, and a note can be re-marked from its `⋯` menu.
-- **`Alt+Shift+I`** (or the 💡 button, badge = open ideas of this page) opens the **ideas panel** next to the page: *This page* / *Inbox* tabs, tick to **mark complete**, **Copy** (plain text *and* formatted HTML on the clipboard), **Insert** (puts the rich text into the page at the cursor), edit in place, `⋯` for move / attach / make a page / delete. Completed ideas fold away.
-- **Groups:** give an idea a free label (`# group` field in the box, or `⋯` › *Add to a group…*), e.g. *encounter*. The Ideas page can filter by group and switch to a **Grouped** view (one block per group; *Rename* also merges, *Ungroup* keeps the ideas). Names are case-insensitive.
-- **Edit an existing idea** from the capture box: *✎ Edit existing…* or `Alt+E` lists your open ideas; pick one, change it, `Ctrl+Enter` saves the change (no duplicate).
-- **Ideas** in the sidebar is the full list (Everything / Inbox / On pages, kind filter, group filter, grouped by page or by group, text filter).
-- Desktop app: the global hotkey (`Ctrl+Alt+I`) opens the same box as a small always-on-top window, even when another app such as Kurator has focus. The page it targets is the one last shown in Kodex.
-- Stored in `ideas.json` (`doc` = rich text, `text` = plain text, `kind`, `group`); other windows pick up changes within a few seconds or when focused.
-
-## Synced blocks
-
-A **synced block** is content that lives **once** and is shown on as many pages as you like. Edit it anywhere – it changes everywhere (open pages update live).
-
-- **Create:** type `/synced` › *Synced block (new)*, or use a block's `⋮⋮` menu › *Make synced block* (the block moves into the shared store and the page keeps a reference). **Reuse:** `/synced` › *Synced block (existing)…* opens a picker.
-- Every synced block shows a thin blue bar with its name and *used in N places*; `⋯` › *Where is it used…*, *Rename…*, *Unsync – make this a normal copy*, *Remove from this page*.
-- **Safe by design:** removing a block from a page only removes the reference – the content stays (listed under **Synced blocks** in the sidebar as *unused*). A block can only be deleted there when no page uses it – pages in the Trash count, so restoring a page can never leave a hole. Every edit keeps a rolling snapshot in `backups/synced-<id>/`.
-- **Handles inside blocks:** the content of a synced block has the same `+` / `⋮⋮` handles (drag, duplicate, turn into …). **Version history…** in `⋯` (or *History* in the list) shows earlier versions and restores one – the current content is kept as a version first. **Unsync everywhere…** gives every page that uses the block its own normal copy (the block stays, unused).
-- `@` mentions inside synced content count as backlinks for every page that shows the block.
-- Synced content is found by search on every page that shows it. Stored in `synced/<id>.json`; for export see `src/synced.js` (`expandSynced(doc, get)`).
-
-## Stat blocks
-
-The **Stats** section is where a stat block lives: adding it (*Add sections* › Stats, or `/stat block`) creates the section **with** a stat block in the **2024 layout** (default: the *Villager*, named like the page). One concept, not two – the *stats* role stays for export and deep links. `/another stat block` adds a second form (e.g. enraged) to the same section.
-
-- **Card** for reading at the table, **Edit** for the form: name, size/type/tags/alignment, AC (+note), initiative (auto from DEX unless overridden), HP + dice (*avg* sets the average), speed, six abilities with **live modifier and saving throw** (tick *save* for proficiency), skills, resistances / vulnerabilities / immunities, senses, languages, **CR with XP and proficiency bonus**, traits, actions, bonus actions, reactions, legendary actions, notes.
-- **+ Attack…** writes a correct attack line from the creature's numbers: *Melee Attack Roll: +5, reach 5 ft. Hit: 7 (1d8 + 3) Slashing damage.*
-- **Kurator format:** `⋯` › *Copy for Kurator (JSON)* writes exactly the `characterCard.statblock` shape Kurator's NPCs use (size, creatureType, alignment, ac, hp, hpDice, speed, abilities, saveProf, skills, skillOverrides, senses, languages, cr, gear, traits, actions …); *Paste from Kurator…* reads a whole Kurator NPC (or just its statblock). Things Kurator has no field for (resistances, bonus actions, reactions, legendary actions, skills text) are appended as labelled lines to `traits` / `actions`. Also `GET /api/page/<id>/kurator`.
-- `⋯` › *Copy from another page…* (only pages that have a stat block; the new one gets this page's name and a "Based on" note), *Copy as text* / *Copy as Markdown*, *Reset to Villager*.
-- `/stat block from page properties` turns old Notion columns (AC, HP, CR, Speed, Actions, Feats …) into a draft – the free text of *Actions* / *Feats* is kept as one entry each, so nothing is lost and you tidy it by hand. (14 pages of the sample campaign have such properties.)
-- Search finds stat block text; the page index carries `stat: { name, cr, hp, ac }`. Data shape and maths: `src/statblock.js` (`toKurator` / `fromKurator` do the mapping).
+![The Atlas](docs/img/05-atlas.png)
 
-**From text – D&D Beyond, PDFs, books (v0.19):**
-- **Paste.** Copy a stat block on D&D Beyond (or from a PDF / book) and paste it into a page: when the text reads like a stat block (Armor Class, Hit Points, the six ability scores, Challenge) it becomes a real stat block in the Stats section (made first when missing) – shown as a card, with a message that has *Paste as text* (or Ctrl+Z). Switch it off in *Settings › Editor*.
-- **Text that is already on the page:** select it and right-click → **Resolve selection → stat block** (the text is replaced by the block). `/paste a stat block…` and the card's ⋯ › *Paste from D&D Beyond / text…* take pasted text too.
-- Reads the 2014 and the 2024 layouts, links / Markdown, the ability table whether the six values come in one row, one per line or as *Score Mod Save*, saving-throw proficiencies (a mismatch with ability + proficiency gives a warning but is kept), damage / condition immunities, traits with or without the *Traits* heading, actions / bonus actions / reactions / legendary actions (with the intro), and Kodex's own *Copy as text / Markdown*. Lair, mythic and regional text is kept in the notes. Code: `src/statText.js`.
-- **Old stats → stat blocks, in bulk:** *Home › Tools › Convert old stats to stat blocks* looks at every **Stats section that holds only text**, lists what becomes a stat block and what cannot be read (those stay as text – use Resolve), and converts on *Convert* (a backup snapshot per page is kept first; sections that already have a stat block are never touched). The **Stats section stays** – it is the container the export, templates and player hiding use; only the free text inside it is superseded.
-- **Delete:** the card's ⋯ menu has **Delete stat block** (Undo in the message, or Ctrl+Z).
-
-Stat block **presets** (v0.16): `/stat block from a preset…` or the card's ⋯ menu › *Replace with a preset…* – 34 creatures in the 2024 layout (Humanoids: Guard, Bandit, Scout, Mage, Assassin …; Beasts; Monsters; Undead; an original Sci-fi group: Security Drone, Mercenary Trooper, Slicer, Cyborg Operative, Sentry Mech …). Hit points come from the hit dice, attack bonuses from ability + proficiency of the CR, so the numbers stay consistent; every value can be edited afterwards. Data: `src/statPresets.js`.
+Give a page a place type (system, planet, city, location…) and it appears in the **Atlas**: a tree of your world from galaxy down to the back room of the bar. Look at it as **boards** (cards you drag around) or as a **map** you can draw on, with distances and travel times for your own ships and mounts.
 
-## DC checks (v0.20 – Kurator's model)
+![A place page](docs/img/04-place-page.png)
 
-A **DC check** is a workspace-level object (`dcchecks.json`) in exactly the shape of Kurator's `campaign.json › dcChecks`, so it transfers one to one (`src/dcCheck.js`): a name, a check type (the 18 skills and the six abilities), and either a **scale** (`table`: what is revealed at which DC; *tiers stack* = a 16 shows DC 10 **and** DC 15, off = only the highest) or **pass / fail** (one shared DC; outcomes *Success*, *Failure*, *Natural 1*, *Natural 20*, each with an **Nth time** count – "the 2nd failure" replaces the 1st). *Scale and pass / fail together* is possible (rare). Skills default to a scale, the six abilities to pass / fail.
+### Timelines
 
-- **Where it shows:** an inline **chip** 🎯 (`/dc check here…`) anywhere in the text, or the page's **DC Checks** section (role `dcchecks`; `/dc check…` makes the section at its place in the template and puts the chip in). The chip stores only the check's id: edit the check once and every page changes. Click a chip: the card with all texts and a **test roll** (type a number: the revealed rows / the outcome with the right occurrence – the same rules as Kurator's Play view; the rolls are never stored). *Edit* opens the editor with a live preview.
-- **Library:** sidebar **🎯 DC checks** – search, where each check is used (links), edit, duplicate, delete (chips of a deleted check say "deleted check").
-- **Kurator:** the export package gets `dcChecks[]` (only the checks the exported pages show) and chips become `[DC check: Name](kodex-check:<id>)`; the section arrives as `note:dcchecks`. Kurator's own checks come back in `dcChecks[]` of its package; the review screen lists them ("🎯 DC checks": new / changed in Kurator / changed in both) with *Take Kurator* / *Keep Kodex*. `rollLog` and `conditionId` are Kurator's play state and never travel. Details and an example package: `handover/kodex-dccheck-handover-for-kurator.md`, `handover/kodex-dccheck-sample-export.json`.
-- **Encounters from Kurator:** a package entity with `kind: "encounter"` becomes an *encounter* page (matched by Kodex id → stored Kurator id → name among encounters) with the usual new / update / conflict rule.
+![The timeline](docs/img/06-timeline.png)
 
-## v0.23 – profile, location trees, sidebar
+Keep a **campaign timeline** (what happened, session by session) and a **universe history** (what happened long before the party arrived – even "years ago" counts). Events can be linked to pages, grouped in lanes, and shown as a strip or a list.
 
-- **Remembers your exact place:** after a restart the cursor line and scroll position of the open page are restored.
-- **NPC profile (Race / Age):** NPC pages get a Race dropdown (all Folk and Monster pages) and an Age field above the text. **Alt+R** (Resolve, remappable) on a selected race word or on "Age: 35" fills them in. If race and age are both known, the age is coloured by the *Lifespan* / *Lebensdauer* property (or Age section) of the Folk/Monster page: green = typical, amber = younger, red = older than the range.
-- **Location groups:** groups by location are real, collapsible trees with a colour per location (the colours come from the tag colours). Gallery keeps its grid – nested locations are shown as slightly offset stacked cards; click a stack to unfold level by level. Lists and tables use indented, colour-coded, collapsible groups. Collapsed/unfolded state is remembered per view. Works for NPCs and every other type.
-- **Sidebar:** drag pages to reorder them (drop on the top / bottom edge of a row) or nest them (drop on the middle of a row; hover over a closed parent to open it); drop into the empty area to move to the top level. **Ctrl/Cmd-click** toggles a selection, **Shift-click** selects a range, **Esc** clears, **Delete** moves the selection to the Trash (one confirmation). Right-click → **Move to…** (single page or the whole selection). Middle-click opens a page in a new tab (Ctrl-click now selects). Pages made from NPC / location / item cards and the Atlas land in their type folder.
+---
 
-## v0.24 – Resolve everything, delete on type pages, online sync
+## Ideas – catch it before it's gone
 
-- **Alt+R resolves raw text in one go** (selection, or the whole page when nothing is selected – one Ctrl+Z takes it all back): page names → mentions · quotes **and quote blocks** (`" ` / Notion "Quote") → the NPC's Dialog section · on an NPC page, `Alter: 130 Jahre` and `Rasse: Warborn` lines → the Age / Race fields at the top (the lines leave the text; a race that is not in the Folk / Monster library stays as text and is reported) · lines that name a section (`Historie:`, `Geheimnisse`, `Aussehen`, `Lebensdauer: 250 Jahre` …) plus everything below them up to the next section line → a real section · time lines → timeline events (dialog). Lines separated by Shift+Enter inside one paragraph are split first. Select just a race word or a number on an NPC page and Alt+R still only sets that field. Right-click shows the same entry. A quote block on an NPC page now also counts as dialog in the Kurator export.
-- **Delete on type pages:** **Select** in the toolbar (click cards / rows to mark, then **Delete n**), **Ctrl-click** / Shift-click, right-click → Delete, the Delete key, Esc to clear. Goes to the Trash with Undo, like the sidebar.
-- **Online sync (desktop ↔ your website):** see below.
-
-## v0.27 – History on the timeline, Culture lore, icon
+![Ideas](docs/img/07-ideas.png)
 
-- **Add to timeline (History sections):** select text inside a **History** section and right-click → **🕰 Add to timeline…**. Kodex reads every time span in the text (`vor 300 Jahren`, `200-300 Jahre`, `in 5 Jahren`, `300 years ago`, `10 years later`), and for each one you confirm **Point in time** or **Range**, the title (taken from the sentence) and the timeline. The entries are linked to the page and remember where they came from.
-- **Show history entries:** these entries stay out of the way – the timeline view has a new **Show history entries** filter (off by default, remembered). When on, they appear at the bottom in their own lanes, **grouped by the type of the page** they came from (*History · Folk*, *History · Planet* …); the list view groups them the same way.
-- **Culture lore:** select text inside a **Culture** section → right-click → **🎎 Mark as Culture Lore…**, give it a title (text can be trimmed) and it becomes its own entry (`lore.json`, synced like the other files). The text stays on the page.
-- **📚 Culture lore page** (sidebar, below Timeline): every marked entry **and** every Culture section of every page, searchable, grouped by **Folks / Worlds & places / Other** (or by page), with filters (all · marked lore · whole sections). Each card has **Open in page** (jumps to the text) and, for marked lore, **Edit**.
-- **Culture reference:** **Alt+A → Culture reference…** (works anywhere, also in cards) inserts a link that shows only the lore's title; **hover** shows the full text, **click** opens the Lore page at that entry. Renaming the lore renames every link.
-- **Resolve fix:** a name that belongs to several pages (two *Iron Faith*) used to be skipped silently – Alt+R now asks which page you mean, and the toast lists names that were not linked. Titles with non-breaking or double spaces match too.
-- **App icon:** the Kodex icon is used for the window, the taskbar, the sidebar header and the browser tab.
-
-## v0.38.0 – pinned session note, icon picker, Ctrl+F in To-do
-
-- **Pinned note** – pin one to-do list **or one group** to the top bar: *⋯ on a list › 📌 Pin to the top bar* (the same entry is in the group menu; the Inbox can be pinned too). A small chip shows its name, the number of open items and the newest one. A click on the chip or **Alt+P** unfolds a panel with the whole content (groups as sections), an add box and a place selector for the groups; **Esc** or a click elsewhere folds it again. Tick items, click one to edit it in place (same editor as the list), ▲ / ▼ raise or lower it, "Show done" brings back what you ticked. In the add box **Enter** adds, **Shift+Enter** starts a new line, `!`/`!!`/`!!!` at the end raise the priority, `@` links a page. Only one thing is pinned at a time; the pin is kept in the browser. Unpin from the panel or the menu.
-- **Icon picker** for page icons, list icons, template icons and work-kind icons (replaces typing an emoji). *Emoji* tab: search by English words (`dragon`, `ship`), categories, recently used, or paste any emoji (a single pasted emoji is taken at once). *Kodex icons* tab: the line icons of the interface (about 170, e.g. `sword`, `castle`, `planet`, `skull`), stored as `:name:` and drawn in the Kodex style (page icons stay emoji unless you pick one). Kurator's page list ignores `:name:` icons. Emoji data: `emojibase-data` (MIT, Unicode ≤ 13.1, no flags / skin tones) → `renderer/emojiset.json` via `scripts/gen-emoji.js`; icon list `renderer/iconmap.json` `extra` + `scripts/gen-icons.js`.
-- **Ctrl+F in the To-do page** searches to-dos: once = the list you are looking at, pressed again = all to-dos; picking a hit opens its list and flashes the item.
-- **Quick to-do: Enter always asks "where"** first (the place you used last – or the Inbox – is highlighted, Enter again saves, or type a few letters). Alt+1…5, chip click and Ctrl+Enter work as before. (This replaces the v0.37 behaviour where Enter saved straight away.)
-
-## v0.37.0 – quick to-do, moving groups, "By kind" options
-
-- **Quick to-do** (**Alt+T** in the app; in the desktop app also **Ctrl+Alt+Shift+T** from anywhere, in its own small always-on-top window – change it with `todoHotkey` in `config.json`, `""` turns it off). Type the thought first. The line under the box shows where it goes (Inbox, or "Session 14 prep › Music"). **Enter** saves and keeps the box open for the next one (same place), **Shift+Enter** is a new line, **Ctrl+Enter** saves and closes, **Esc** closes.
-- Choosing the place: **Tab** opens a search over every list, group and sub-group – a few letters of each part are enough (`s14 mu`), places you use a lot come first. The last five places are chips: **Alt+1…5** or click. The last place stays selected for 30 minutes, then the Inbox is the default again; opened from the To-do view it starts in the list you look at.
-- **`!`, `!!`, `!!!`** at the end of the text raise the priority by that many steps (shown live as ▲ in the box). A trailing `?` is an open decision, a trailing `:` a header, pasting several lines makes one to-do per line. Press **Alt+T again** to link the page that is open in Kodex.
-- **Move groups of a list** by dragging the group header: onto the middle of another group = nested inside it, onto its upper / lower edge = before / after it, onto "＋ Group" = back to the top level. The items and sub-groups go along. **Group menu › Colour…** colours a group freely (sub-groups follow their parent unless they have their own); the template editor has the same colour row under the outline, and lists made from a template get the colours.
-- **By kind** got a bar of options (kept in the browser): *Group by* **Kind / List / Nothing – by priority** (one list ordered by ★ and priority whatever the kind); *Only* **▲ high priority**, **★ now**, **⚡ quick**, **📅 due within 7 days**; *Include* **Later**, **Inbox** and a picker for which kinds to show. **Reset** clears it.
-- Template editor: clicking in the outline no longer scrolls the view back to the top.
-- Fix: the capture window keeps its `?mode=` parameter when the server sets the access cookie.
-
-## v0.36.0 – priority steps for to-dos
-
-- Every to-do can be **raised or lowered in steps** (three up, three down, normal in the middle) – no need to compare it with the rest of the list, just "this should be higher". Hover an item and press **▲ / ▼**, or press **Alt+↑ / Alt+↓** while editing it (Alt+Shift+↑/↓ jumps to the top / bottom step). The row shows ▲▲ (orange) or ▼ (blue) and lights up where it lands.
-- A group always reads top to bottom as "what to do first": ★ (now) first, then the raised steps, then normal, then lowered; items of equal step keep your own order. Headers stay where they are and split a list into stretches; indented items stay under their parent. **Later** stays folded away, as before – ★ and Later are the two extremes outside the steps.
-- Dragging an item next to another one takes over that item's step. **Pick one for me** favours higher steps; **By kind** sorts by ★ / step too.
-- Stored as `prio` (−3…3) on the item; normal items store nothing.
-
-## v0.35.0 – multiline, formatted to-dos
-
-- A to-do can have several lines: **Shift+Enter** starts a new line inside it, **Enter** still finishes it and opens the next one (Ctrl+Enter ticks it). While you edit, an item is the same compact editor as ideas and pages: **bold / italic / colours / links, bullet and numbered lists, toggles, `/` blocks, `@` page links**. Inside a list, Enter continues the list (Enter twice leaves it).
-- Shift+Enter in an "Add a to-do…" row creates the item and continues on its second line. Arrow up / down at the first / last line move to the neighbouring item. Pasting several lines still turns them into several items.
-- Items that are just one plain line stay plain text (`text`); everything else is saved as a small document (`doc`) next to a plain-text version (search, the page panel, "By kind"). Page mentions inside a document link the to-do to that page like before.
-- Template editor: double-clicking a group now really renames it (the first click re-drew the tree, so the browser never saw a double-click).
-- Icons: NPC names = person, DC checks = d20, encounter Collections = route (the die is only for DC checks; 🎲 elsewhere is now a die), Timeline = an arrow from left to right with ticks (`:time-line:`).
-
-## v0.34.0 – template outline editor
-
-- The groups of a template are now an outline (tree): click to select, Ctrl/Shift-click for several, double-click to rename. **＋ Add** adds a sub-group to the selected group (nothing selected = a top-level group); after naming it the parent stays selected, so pressing Add again makes the next sibling.
-- Drag a group onto another to nest it, onto the upper / lower edge of a row to put it before / after. Tab / Shift+Tab indent and outdent.
-- Copy / Paste (buttons or Ctrl+C / Ctrl+V) copy several groups with everything inside into another group (or another template), same names, new ids. Delete asks when sub-groups would go.
-- Work kind and "leave out by default when creating a list" are set for the selection in the panel below the tree (no more pull-downs per row). New list dialog starts such groups unticked.
-
-## v0.33.0 – icons instead of emoji
-
-- The interface uses an icon set (Tabler Icons, MIT, restyled: thin sharp strokes, cyan gradient from `--icon-1` / `--icon-2`). Sidebar icons follow the text colour; colours that are already set (work kinds, lists, section roles) are kept.
-- Emoji written in UI strings are swapped automatically (`renderer/icons.js`, table in `renderer/iconmap.json`); `:name:` shortcodes work too (`:kurator:` = the Kurator app icon, `:d20:` = a custom D20). Text in the editor, inputs and a page's own emoji icon are never touched.
-- Big icons (`icoBig`) get a soft light at the lower edge of the lines. Add icons: edit `iconmap.json`, run `node scripts/gen-icons.js <tabler>/icons/outline`.
-- `THIRD-PARTY-LICENSES.md` holds the Tabler licence.
-
-## v0.32.0 – nested sub-groups
-
-- Template editor shows the groups as a tree: ＋ adds a sub-group inside any group (up to 5 levels), ↑ ↓ reorder, ✕ removes a group with everything in it. A sub-group without its own work kind takes its parent's.
-- New list dialog shows the tree as a nested checklist; unticking a group leaves out everything below it. "＋" on a group inside a list adds a sub-group at any level.
-- Deleting a group in a list moves its items and sub-groups one level up (sub-groups no longer lose their items).
-
-## v0.31.1 – template editor fixes
-
-- Template editor: any number of sub-groups per group (one field each, ＋ / ✕); edits are saved while typing.
-- Fix: editing several groups of a template in a row lost the earlier edits (the editor worked on a stale copy), so "New list" showed the old default groups.
-
-## v0.31.0 – to-do lists
-
-- New **To-do** view (sidebar) with an Inbox and any number of lists. A list is a goal with a finish line: it follows a **session date** (or its own date) and archives itself only when its last open task is ticked.
-- **Templates** (Session prep, Dev, World building, Crafting, Quick) with optional groups and sub-groups; build and edit your own, plus the **work kinds** (lore, music, SFX …) that colour each group.
-- Type fast: Enter = next, Tab = indent, `@` = link a page, trailing `?` = open decision, trailing `:` = header. Paste a messy list and it becomes items.
-- Focus mode (★ now), Quick wins, later-fold, "show more" — less overwhelm.
-- **Calendar** in the top bar: days until the next session, to-do days, session dates (purple). On start, lists past their date ask "Have you done that?".
-- To-dos that link a page show up on that page; checkboxes written in pages are collected under "Checkboxes in pages".
-
-## v0.30.0 – block links, remove formatting, exe build
-
-- **Remove formatting:** the `T×` button in the selection toolbar turns the selection back into plain text.
-- **Links to a block:** open the ⋮⋮ menu of any paragraph / section / list › *Copy link to this block*, then paste the link anywhere in a text: it becomes a chip "Page › block text". Or type `/` › *Link to a block of this page…*. The link finds the block by a hidden id, so it keeps working when you move the block, turn it into another type, or even move it to another page. Duplicating a block does not copy the id.
-- **Windows exe:** `Build EXE.bat` builds a one-file portable `.exe` into `release/`. On GitHub, the *Build Windows exe* workflow does the same on every push; push a tag like `v0.30.0` to get the exe attached to a release.
-
-## v0.29.1 – drag every band, race / age from Kurator
-
-- **Drag by the coloured band:** besides sections, now also embedded **location / NPC cards**, **synced blocks**, **timeline blocks / events** and the **🕰 timeline / 🎎 culture-lore links** (all linked blocks of one link move together). Hover the band – a grab handle appears – and drag; the line shows where it lands.
-- **Kurator → Race and Age fields:** `profile.race` / `profile.age` of an imported NPC now fill the real **Race** (a Folk / Monster page with that name) and **Age** fields – before, the age only went into the Age section and the race nowhere. A race Kodex already has is never overwritten; a race without a page is kept as a "Race" property.
-
-## v0.29 – dialog speakers, editing flow, linked history fixes
-
-- **Dialog stays where it is said:** Alt+R on spoken lines makes a **Dialog section right there** – nothing is moved to the NPC's page any more. The section has a **speaker** (the chip at its top right): taken from the `Rendok:` line above the quote (that line is replaced by the chip), else the NPC of the page / card, else you are asked once. Click the chip to open, change or remove the speaker; an empty Dialog section shows **＋ Speaker** on hover. Lines of the same speaker that follow each other share one section.
-- **Kurator gets the speaker:** every Dialog section with a speaker is exported as its own dialogue topic with `assignee` (see `handover/kodex-dialog-assignee-for-kurator.md`).
-- **History links:** a title-first line (`Isolation: 1050-900 Jahre zuvor`), `200 - Heute`, `900 Jahre - 650 Jahre zuvor` and blocks without any year are now linked and marked like the others. The link bar looks like an event block: **track colour, time, timeline · track, Edit**.
-- **Selection toolbar:** ▸ toggle list, • bullets, 1. numbered, ☑ to-do, ❝ quote, H heading, ¶ text.
-- **Several lines into a toggle:** select a line and the lines below it → **Ctrl+Shift+7** (or ▸): the first line is the title, the rest goes inside. **Tab** moves the selected lines / list into the toggle above them (list items join the list that is already there); a list under plain text is indented one level. Shift+Tab takes it back.
-- **Collapsed toggles are one piece:** with the title of a collapsed toggle selected, copy / cut / Delete take the folded lines too.
-- **Moving blocks:** a line shows where the block will land and at which level. Lower half of a section title = first line inside (a closed one opens); on the last line with the pointer left of the text = behind the section. **Ctrl+Shift+↑/↓** steps into and out of open sections.
-- **Drag a section by its coloured bar** – with everything in it, nested sections too.
-- **Gutter handle:** the + / ⋮⋮ of a line inside a section no longer jump away when the mouse moves to them.
-- **Timeline ranges:** the Ranges row stays pinned under the axis, and every range draws a faint column down through all tracks.
-
-## v0.28.2 – Alt+R / Alt+A fixes, Kurator topics, timeline
-
-- **Alt+R fixed:** a page title with a hyphen (e.g. a Folk page) made the name search crash silently – that is why `Rasse: Forgekin`, `Rendok:` lines and selected dialogs did nothing. Fixed; a failure now shows a message, and the Alt+R menu has **Copy debug info (what Resolve sees)**. Dialog lines no longer vanish when you pick the speaker (and Ctrl+Z brings them back).
-- **Alt+A with a selection:** the selected text moves **into** the new section and the section is placed at the first selected line.
-- **Kurator import:** `topic:k_<id>` arrives as a real **dialogue topic** (toggle in the Dialog section) and `beat:k_<id>` as a **section**, both with the Kurator `title`. The id stays the stable link, so sending again updates the same item.
-- **Timeline – track rows** have a very faint tint of the track colour (15 %); events stay 50 % darker.
-- **Timeline – "With text"** cards grow with their text (title never cut). Very long text fades out after a limit; the small **▸ arrow next to the track name** opens every event of that track in full (and ▾ folds it again; remembered).
-- **Timeline – history is exact:** a range is drawn to scale at every zoom – a bar on the card's top edge is always exactly *years × pixels per year* wide (the card itself is never narrower than readable). The tooltip shows the length in years. Dragging keeps the same rule, and **Ctrl+wheel zooms around the cursor**.
-- **Timeline – year readout:** hovering shows the year under the cursor; **click** pins a 📍 marker with the year (× removes it).
-
-## v0.28.1 – fixes
-
-- **History written as toggles:** a toggle whose title is the time line (`980-900 Jahre - Druck`, bullets / quotes folded inside) is one entry: the title gives time range and title, everything inside is the event text. The whole toggle is marked (bar + chip "In timeline · 980 years ago → 900 years ago").
-- **Alt+R on a dialog scene:** lines like `Rendok:` followed by a quote are a script – the names become mentions and the quotes stay. Select only the quote(s) and the line moves to the speaker's Dialog (no question when the line above names the NPC). Part of a quote line selects the whole quote. Closing the "Whose lines are these?" menu no longer blocks the next Alt+R.
-- **`Rasse: …` that is not in the library:** Alt+R offers to create the Folk page (or pick another one) – works inside nested cards too.
-- **Track colours:** events are filled with their track colour, 50 % darker.
-
-## v0.28 – live-linked History / Culture text
-
-- **Multi-line History entries:** select a time line **with the lines below it** (`980-900 Jahre - Druck`, bullets, paragraphs, images …) in a History section → right-click → **Add to timeline…**. It becomes **one event**: time/range read from the first line, the rest of that line is the title, everything below keeps its formatting as the event text. Several time lines in one selection become several events. (A single paragraph with several years in running text still gives one event per span.)
-- **Where it goes:** **History lanes** (grouped by page type, shown with *Show history entries*) **or a track** of the timeline. The track named like the page (or pointing to it) is preselected; otherwise pick one or create a track named after the page.
-- **Live link:** the marked lines get a coloured bar and a **🕰 In timeline** chip. Editing that text on the page updates the event (time, title, text) – the page is the source. Click the chip to open the event or **Unlink**. Changes made on the event side stay until the text on the page changes again.
-- **Culture lore keeps its formatting:** **Mark as Culture Lore…** takes the lines (blocks) you selected as they are – lists, bold, images – shows them in the dialog and in the Lore page, and keeps them linked (**🎎 In culture lore** chip). Whole blocks are marked, not half paragraphs.
-- **Race / Age in cards:** `Rasse: Warborn` / `Alter: 35` typed in an NPC page card are resolved too (the card's NPC gets the race and age).
-- **Restart:** the desktop app uses a stable local address per workspace, so open tabs, cursor and scroll position are restored after a restart (they were lost when the address changed every start).
-- **Thumbnails:** a page without an emoji shows its **cover image** as the small picture next to its name (mentions, sidebar, cards, lists, pickers); the default page icon only appears when there is neither.
-
-### Online sync
-
-Keeps this campaign and its copy on your Kodex website in step. Manual and local-first: nothing is sent or fetched until you press **Sync now** (sidebar › Online sync). At start-up (and when the computer comes back online) a notice tells you when something is waiting on either side.
-
-1. **Server:** upload the new `kodex` folder (it contains `sync.php`). Put a key into `kodex-config.php` next to `_lib.php`: `'sync_key' => '…'` (copy `kodex-config.sample.php` if you have no config yet).
-2. **Desktop:** Settings › **Online sync** › *Generate key* (it shows the line for the config), then enter the address (`https://yoursite.de/kodex/`), **Test connection & save** (it lists the campaigns on the server and takes the only one automatically).
-3. **Sync now** shows what will happen (changed here / on the server / on both, pictures and their size) and does it. The first run records the common state; it is safe when both sides are already identical.
-
-How it merges: every file is compared with its state at the last sync. Only one side changed → that version wins. Both sides changed → a three-way merge: changes in different places of a page are both kept (blocks added at the same spot are both kept); if the *same* place was edited on both sides the newer page wins and **both versions stay in the page's version history** (and the dialog lists the page). Settings and lists (ideas, timeline) are merged item by item. A page moved to the Trash on one side is moved on the other; deleted here but edited there – the edited page comes back. Pictures and audio are only ever copied (never deleted). The sync key and server address live in `.sync/` of the workspace and are never uploaded. The website's own edits are covered too: sync bumps the server's revision, so an open browser tab is asked to reload.
-
-## Kodex online (v0.22 – stage 1)
-The same Kodex runs in the browser on your own web space (PHP only, no database, no Node.js on the server):
-- `node scripts/pack-online.js` builds **`dist-online/kodex/`** and `astratera-kodex-online-v<version>.zip`. Upload the `kodex` folder next to your site's `auth.php` (→ `/kodex/`), then upload your campaign **folder(s)** into `kodex/data/workspace/` (e.g. `workspace/Campaign/codex.json`). Every folder with a `codex.json` is a campaign: one opens directly, several give a chooser (and **Switch campaign…** in the workspace menu). A `codex.json` directly in `workspace/` still works as a single campaign. Details: `online/README-INSTALL.txt`.
-- **Login:** it uses the site's own login (session from `auth.php`); only users with `is_admin = 1` (or the names in `kodex-config.php`) get in. The API needs a per-session token, data and pictures are only reachable through `api.php` / `asset.php`.
-- **How it works:** the browser loads the workspace once and runs the normal Kodex engine itself (`web/engine.js`, an in-memory file layer `web/shims/fs.js`); `fetch("/api/…")` is answered locally. Every change is sent to `api.php` a moment later (indicator bottom right: Saving… / Saved / retrying). Pictures load from `asset.php`. PHP only stores files, so nothing is ported twice.
-- **Safety:** a revision counter stops a stale second tab or device from overwriting newer work ("changed in another tab – reload"); paths are whitelisted (no `..`, no dot files, no `.php`); backups of pages are kept like on the desktop (pictures are not backed up).
-- **Not available online:** zip export, sending to Kurator folders, the workspace switcher (the desktop app has them). Two-way sync with the desktop workspace is the next stage – until then treat the online copy as the one you edit online, and do not edit the same data on the desktop at the same time.
-
-## Timelines
-
-**Search (v0.18):** Ctrl+K also finds **timeline events** (title and text, with their date) – *Everything* and a *Timeline events* filter; picking one opens the timeline and the event.
-
-Sidebar › **Timeline**. A new workspace starts with two examples (any timeline can be deleted – right-click its tab or *Tracks…* › *Delete timeline…*); `+` adds more and asks **Years / Milestones / Cancel**.
-
-- **Milestones** (like the campaign) – ordered steps in equal spacing (Milestone 1, 2, 3 …) with a draggable **playhead**: drag *▼ Today* onto the milestone the party has reached. That moves "today" (stored as `current`, the Kurator checkpoint hook).
-- **Years** (like the universe history) – drawn **to scale**, counted **from now** (0 = now, `300 years ago`, `-300`, `in 5`). Zoom with `−` / `+` / *Fit* (or Ctrl+mouse wheel), double click an empty spot in a lane to add an event there.
-- **Formatting is kept:** history lines turned into events (*Resolve selection → timeline event*) keep bold, bullet / numbered lists and the lines under them, and the lane cards in *Titles + text* mode show the lists as lists.
-- **Types:** every event can be *Normal*, *👥 Player related* and/or *🗣 Rumor* (combine them). Player-related cards have their own tinted background, rumors a violet tint with a dashed border and italic title; icons show on the card.
-- **Players:** *Players…* (or *Manage players…* in the event dialog) keeps a list of your players, each with a colour and optionally a page. Pick which players an event concerns – each gets a **coloured band on both sides** of the card (and a dot in the title row); no player picked = the whole party.
-- **"Today" panel** (milestone timelines, button *Today*): lists the player-related items and rumors that are valid at the playhead, plus **Until today** – the most recent milestones before it – each with a **read** checkbox ("used at the table"; read ones turn darker). It is your checklist for what belongs into the session notes.
-- **Colours:** tracks and single events have real colour pickers (palette + any `#rrggbb`); an event colour overrides its track.
-- **Titles / With text** switches the lanes between compact cards and cards that show the beginning of each event's text.
-- **Ranges…:** named stretches (an act, a war) shown as stacked bands at the top with start / end markers; overlapping ranges get their own row.
-- **✎ Edit:** drag a card to move it (a milestone can also be dropped *between* two columns), drag its left / right edge to stretch or shorten it (a milestone becomes a range), drag a card into another lane to change its track; ranges can be dragged and stretched the same way.
-- **Tracks** (lanes): the party, a faction, a person … *Tracks…* renames, recolours, reorders, links a track to a page. Removing a track moves its events to the first one.
-- An **event** has rich text (`@` / `[[` links), a track, **linked pages**, a type and a colour. Click to edit, right-click for *Move the playhead here* / *Mark as used* / *Colour…* / *Delete* (with Undo). *Lanes* / *List* switch the view.
-- **Events inside page text** (for history documents): `/timeline event (write it here)` inserts a block with a **title field and the full text right in the page** – type immediately; the *time chip* and **Edit** open the same dialog as in the timeline. `/timeline event from a timeline…` adds an existing event. Both keep the event in the timeline (the block is a view of it); `⋯` › *Remove this block* leaves the event, *Delete the event…* removes it. **`/sort timeline events by time`** reorders all event blocks of the current section (or page) chronologically; the other content stays in place. Event text is found by search on the page.
-- `/timeline: events linked to this page` is the older list block (*show: all timelines / one timeline* only filters what is listed).
-- Stored in `timelines.json` (rolling snapshots in `backups/timelines/`); helpers in `src/timeline.js` (`milestonesForExport`, `validNow`, `untilToday`, `eventBlocksOf` are the hooks for Kurator).
+A sudden plot twist during a session or on the bus? Press **Alt+I** from anywhere and type it. Ideas collect in an inbox, can be attached to the page they belong to, and can be sorted into groups ("encounter ideas", "villain stuff") for later.
 
 ## NPC names
 
-Sidebar › **NPC names**: a pool of names grouped by **Folk** (the pages of type *Folk*). Add many at once (one per line or comma separated) under a folk, filter by folk chip, mark a name as *used* (it greys out and remembers where), edit or delete. On any page `Alt+N` (or `/npc name`) opens a small picker: on an NPC page the **folk of the NPC is preselected** and only unused names show; `Enter` inserts the name and marks it used, `Shift+Enter` sets it as the page title, and a typed new name can be added on the spot. Stored in `names.json`.
+![NPC names](docs/img/08-names.png)
 
-More on the Names page (v0.12):
-- **Collect from pages** – every NPC page title becomes a *used* name of the folk the page is related to (an existing unsorted name of that spelling is moved into the folk, names whose page was deleted are set free again). It shows what it would do before it does it.
-- **Suggest names** – new names that sound like the ones the shown folk already has (offline character n-gram model, `src/nameGen.js`, no network). Click a name to add it, *More* for the next batch, *Add all*. Needs at least five names to learn from.
-- **Select** (or `Ctrl+click` on a name) – mark several, then *Mark used / unused*, *Move to folk…* (duplicates in the target are merged) or *Delete*.
-- **Import / export** – the add box understands `# Folk` headings (and a CSV with `folk,name,note,used` header); *Export ▾* copies the list as text with the same headings or saves `.txt` / `.csv`. A heading without a Folk page goes to *Unsorted*.
-- In the picker, **🎲 Random** or `Alt+D` highlights a random unused name (of the shown folk); `Enter` inserts it.
+Keep lists of names per people or culture. When you need one in a hurry press **Alt+N** and pick – names you've used are marked as used so you don't hand out the same one twice.
 
-## Page cards (an NPC or a place inside a location page)
+## DC checks
 
-`/page card (show a page here)…` puts any page into the current one as a **card**; `/npc card (new NPC in this page)…` asks for a name, creates a real NPC page (with *Location* set to this page when it is a place, so she shows up under *Here* / in the Atlas) and puts its card in, ready to write.
+![DC checks](docs/img/09-dc-checks.png)
 
-- A card holds only a reference – **the text always lives in the real page**, so what you type in a card is saved into that page (and the other way round: a side peek or tab of the same page follows live). Rename the page in the card's title field; the page keeps everything else.
-- **Name · Summary · Full** (buttons in the card, or the arrow): *Name* = header only (icon, name, type, `CR · AC · HP` when the page has a stat block), *Summary* = the short text, read-only (the Summary section, else Description / Appearance, else the first loose paragraphs; hidden sections are never used), *Full* = the whole page, editable right there. The mode is stored on the card.
-- `Open page` (or `⋯` › new tab / side peek), `⋯` › *Remove the card (the page is kept)* – with Undo. Removing a card never deletes the page.
-- **Cards nest** (v0.14): a card in *Full* mode shows the real page, and that page can hold cards of its own – up to 4 levels. A card never shows a page that contains it (it says so instead), so nothing recurses. The host page counts as a backlink of the card's page and is found by searching the card's name.
-- Helpers: `src/pagecard.js` (`summaryOf`, `factsOf`) – the Kurator export can expand cards with them.
+Prepare a check once and reuse it: *"Spot the loose floor plate – DC 10 you notice a hollow sound, DC 15 a wire, DC 20 you see the whole trap."* Drop it into any page with **`/dc check`**; the same checks appear in Kurator.
 
-### Location cards – write a whole place on one page (v0.14)
+---
 
-`/location card (new place inside this page)…` asks for a name, creates a real place page *inside* the page you are on (the Atlas hierarchy `placeParent`: a city gets a district, a district a venue …; change the type on the card's page) and puts its card in, in Full mode. Inside that card you write the place's text and use `/npc card`, `/page card` and `/location card` again – **the page you are typing in decides where things belong**: an NPC card made inside the *Hospital* card gets *Location = Hospital*, a location card inside it becomes a part of the Hospital, and so on.
+## To-do – prepare sessions without losing your mind
 
-```
-Liminal Gate            (text)
-└─ card Hospital        (a place inside the Gate)
-   ├─ card Doctor       (NPC, located in the Hospital)
-   └─ card Patient Room (a place inside the Hospital)
-      ├─ card Doctor    (the same NPC, also present here)
-      └─ card Nurse
-```
+The to-do area is built for the things a DM really has to do: find the music, draw the map, give an NPC a secret.
 
-- `/page card` with an existing place makes it a part of the page it is shown on **when it has no place of its own yet** (with Undo); otherwise only the card is added and a toast says where the place lives in the Atlas.
-- The Kurator export reads exactly this structure: a place shown as a card is a sub-place of the page it is on (its Atlas parent wins when it is in the package; when it lives elsewhere the card wins and the export lists a warning), an NPC shown as a card is **present here** in every place that shows its card (`presentHere` per location, `presentIn` per NPC), so Kurator builds its locations with the right *Who is here*.
-- Removing a card removes only the reference; the page and its place membership stay.
+![A session to-do list](docs/img/10-todo-session.png)
 
-### Item cards (v0.15)
+- **Lists and groups.** One list per session or project, with colour groups inside ("Music & sound", "Maps", "NPCs to prepare", "Fights"). **Templates** create a prepared list for every new session in one click.
+- **Dates that make sense.** A list can be due on the *next session* – the date follows your calendar.
+- **Priority.** Add **`!`**, **`!!`** or **`!!!`** to a to-do to raise it, or the same with the little arrows. ★ marks what you do *now*.
+- **Paste a whole list** into any add box and it becomes many to-dos.
+- **Decisions** (`?`) are to-dos like *"decide what the Grey Man wants"* – not tasks, but things you must settle.
 
-`/item card` writes an **item** (or artifact, material) straight into a place or NPC page, like a location or NPC card. The item has its own page, but **in Kurator it is not an entity**: it is exported as a *section* of the place (`beat:i_<slug>`) or a *dialogue topic* of the NPC (`topic:i_<slug>`), with the item's title as the label.
+### By kind – sort by what you feel like doing
 
-- Made on a place page, the item gets that place as its Location; made inside an NPC card it belongs to that NPC (no place relation).
-- Items never become residents or sub-places of the package. An item without any text is skipped (with a warning); a hidden item section follows the "include hidden sections" option.
-- Back from Kurator: a plain item (text only) can be taken / added / written as note / skipped and the item page's own text is rewritten (a snapshot is kept first). An item with a stat block, images or other special blocks only offers note / skip (default: skip), so nothing is lost.
-- The `summary` of a package now comes only from a real **Summary** section.
+![By kind](docs/img/11-todo-by-kind.png)
 
-### Line breaks and the NPC page text (v0.14.2)
+Feeling creative? Open **By kind** and see *only* the painting, the music or the map-drawing across all your lists. Filter by *Quick* (the 5-minute jobs) or *Due within 7 days* when you only have a few spare minutes.
 
-- A **line break (Shift+Enter) travels exactly**: in sections and list items as a Markdown break (two spaces + newline), in the `summary` as a plain `\n` (a new paragraph = blank line), and in the one-line card reference of a page text (`**Name** – first line  ⏎ second line`) – before v0.14.2 the summary and the card line were flattened into one line. Coming back, a single newline in Kurator's text becomes a line break again.
-- **The page text of an NPC** (`note:body`: everything not in a section, toggle topic, card or stat block; quotes are dialog) is no longer info-only: Kurator's version can be taken (replaces that loose text where it started, sections stay), added under a rule, or kept as a *From Kurator: Page text* note. On locations the page text is part of the combined `description`.
-- **The review dialog explains an empty import:** when everything is info only (race, presence …), unchanged, or set to Skip, a note says so, the footer reads *Nothing to apply* and Apply is greyed out (it was only dimmed before). Info-only rows say why.
+### Link a to-do into more than one list
 
-### Toggle lists → topics / sections (v0.14.1)
+Your long-term list "Paint the big miniature" contains *Base-coat the station dragon* – and it is also on this week's prep list. Use **`…` › *Also show in another list…*** (or hold **Ctrl** while dragging it onto another list – the cursor shows a copy sign). It shows up in both places with a small ↗, ticking it off ticks it everywhere, and it **never counts twice** in totals or in *By kind*.
 
-A toggle **without a section role** ("Ask about the wreck", "The cellar") is exported on its own instead of disappearing into the page text:
+### Quick to-do – from anywhere
 
-- **NPC page → dialogue topic** `topic:t_<title>` (also toggles written inside the Dialog section; `topic:dialog` keeps the rest of that section).
-- **Location page → section (beat)** `beat:t_<title>`.
-- The target carries `title` (the toggle's title) and `toggle: true`; the key is stable (`t_ask-about-the-wreck`, doubles `-2`, ASCII). Empty toggles are skipped, other page types are unchanged. Toggles with a role (Secrets, Rumours …) work as before; **Detect sections** turns titled toggles into roles if you prefer that.
-- Back from Kurator: an edited `topic:t_…` / `beat:t_…` replaces (or extends) exactly that toggle's body on the page; a new topic made in Kurator (`k_…`) still arrives as a note “From Kurator: <title>”.
+![Quick to-do](docs/img/12-quick-todo.png)
 
-### Quotes are dialog (v0.14)
+Press **Alt+T** wherever you are – even in another program, if you use the desktop app – and type the thought. **Enter** asks *where it goes* (it suggests the Inbox):
 
-A paragraph that is one quotation – `"Ask the wreck."`, `„Frag das Wrack.“`, `“…”`, `«…»` – counts as **spoken dialog of the NPC whose page it is on**. Because a card holds the real page, a quote typed inside an NPC card belongs to that NPC without any extra marking.
+![Where does it go?](docs/img/13-quick-todo-where.png)
 
-- **Export:** loose quotes on an NPC page are not page text any more; they go into `entity.quotes` and are appended (as bullets, without doubles) to that NPC's dialogue topic `topic:dialog`, together with the Dialog section. `"Hello," she said.` or a quote inside other text stays narration.
-- **Resolve selection** (`Alt+R`, right-click) on quotes: *move quotes to Dialog*. On an NPC page (also inside an NPC card) the lines go into its own Dialog section (created when missing); on any other page you are asked whose they are – the NPC card above is offered first, then the other NPC cards on the page, then any NPC. Already-existing lines are not added twice. If only a quotation inside a longer paragraph is selected, just that part moves.
+If you were reading a page, **Alt+T** twice links that page to the to-do.
 
-## Resolve selection (right-click)
+### Pinned note – your scratch paper for the session
 
-Select text and right-click (or press `Alt+R`; `Shift` + right-click keeps the browser's own menu):
+![A pinned note](docs/img/14-pinned-note.png)
 
-- **Link names** – every title of a page in the campaign found in the selection becomes a page mention (case-insensitive, whole words, `Zorans` also finds *Zoran*). Titles shorter than 3 letters, the page itself, code and links are skipped; **titles that belong to several pages are skipped and listed** in the toast. One undo (`Ctrl+Z`) takes all links back.
-- **History lines → timeline events** – a line that starts with a time (`200-300 Jahre`, `vor 300 Jahren: Der Riss öffnet sich`, `300 years ago – …`, `in 5 Jahren`, `10 years later`) becomes an event on your Years timeline. A **single line opens the event dialog** with time, range, title, details (names already linked) and this page prefilled – saving replaces the line with the event block, *Cancel* changes nothing. **Several lines** ask once, then create all events and replace the lines; lines below a time line become its details. Works inside lists too.
-- *Timeline event from selection…* does the same for any text (time = now, set it in the dialog).
-- **Quotes → Dialog** – a selected `"…"` line moves into the Dialog section of its NPC (see *Quotes are dialog*). `Alt+R` works in the editor that has the cursor, also inside a card.
+Pin any list (typically "Session notes") and it sits in the top bar of every page. **Alt+P** unfolds it; type a note, press Enter, keep playing. It stays open until you click its bar, press Alt+P or Esc.
 
-## Deleting pages
+---
 
-Right-click a page in the sidebar (or the `⋯` that appears on hover) › *Delete…*. You see what goes with it (sub pages; places inside a deleted place become *unsorted*; ideas on the page move to the Inbox), the page goes to the **Trash** with an *Undo* toast. Sidebar › **Trash** lists deleted pages: *Restore* (sub pages come back with their parent) or *Delete forever* (asks first). Nothing is ever removed without that explicit step.
+## Little helpers
 
-## Export to Kurator
+**Search (Ctrl+K)** finds anything – pages, sections, to-dos, names – as you type.
 
-Open a **location** and click *Export to Kurator…* (next to *Contains*; also in the Atlas header, the sidebar ⋯ menu and Home › Tools). The dialog shows what goes in – the place, the **places inside it** and the **NPCs located there** (plus pages shown as page cards on those places) – and lets you untick single pages, include other page types (monsters, items …) or leave out the sections that are hidden from players. On an NPC page the same button exports that page alone.
+![Search](docs/img/16-search.png)
 
-- **Send to Kurator** writes the package into your *Kurator inbox* folder (set it once under *Kurator inbox ▸* in the dialog, stored in `codex.json` as `kurator.inbox`; `kurator.mode` is `"folder"` or `"zip"`; optional `kurator.openUrl`, e.g. `astratera-kurator://import?file={file}`, is opened after sending so Kurator can react). **Save package (.zip)** and **Copy JSON** need no setup.
-- **Timeline milestones as checkpoints are optional and OFF by default** (the checkbox starts unticked every time; a timeline and "only milestones linked to the exported pages" can be chosen).
-- Format `astratera-kodex-export` v2 (additive to v1, see *Package v2* below) – `export.json` plus the pictures under `assets/` (same relative paths as in the workspace). Top level: `format`, `version`, `exportedAt`, `source`, `options`, `root`, `groups` (the places tree: `id`, `name`, `type`, `parentId`), `entities`, `assets`, `warnings`, and `checkpoints` only when switched on. One entity:
+**Icons.** Click the icon of any page, list or section. Kodex comes with its own set of clean line icons (planets, anchors, skulls, ships…) – they match the look of the app and are the default choice. If you prefer emoji, switch to the *Emoji* tab: search by word, browse the categories, or paste any emoji.
 
-```jsonc
-{ "id": "…", "kind": "npc",                 // location | npc | creature | item | faction | folk | ship | class | note
-  "type": "npc", "name": "Mara Voss", "icon": "🧑", "tags": ["ally"],
-  "summary": "Harbour master.",             // plain text, max 500 chars (only from a Summary section – nothing is derived from other text any more, so it never shows up twice)
-  "location": { "id": "…", "path": ["Karthy Reach", "Hearthhold-47"], "via": null },   // where it lives ("card" when it was found through a page card)
-  "parentId": null,                         // locations: parent place when it is part of the package
-  "sections": [ { "role": "summary", "title": "Summary", "hidden": false, "markdown": "…", "text": "…", "link": "astratera-lore://open/…?section=summary&focus=0" } ],
-  "body": { "markdown": "…", "text": "…" }, // the page text outside the sections
-  "statblock": { /* Kurator characterCard.statblock */ }, "extraStatblocks": [],
-  "props": [ { "name": "Age", "type": "number", "value": "41" } ],
-  "cover": "assets/….png", "images": [], "mentions": [ { "id": "…", "name": "Joss", "inPackage": true } ],
-  "links": { "lore": "astratera-lore://open/<workspace>/<id>?focus=0" } }
-```
+![The icon picker](docs/img/15-icon-picker.png)
 
-Markdown links to other pages look like `[Joss](kodex:<id>)` (ids match `entities[].id`), synced blocks are expanded, page cards become `**Name** – summary`, stat blocks are not part of the text (they are in `statblock`). Checkpoints: `{ timeline: { id, name }, current, scope, items: [{ id, title, rank, current, track, text, markdown, pages: [entityIds] }] }`.
-Code: `src/export.js` (`planExport`, `buildPackage`, `packageZip`, `renderDoc`), `src/zip.js` (tiny zip writer), API `POST /api/export/plan`, `POST /api/export` (`format: "json" | "zip"`), `POST /api/export/send`.
+**Encounters.** Under *Encounters* build a **battle** from your stat blocks: set your party size and level and Kodex adds up the XP and tells you if the fight is over budget, then **Run battle** tracks initiative, hit points and conditions.
 
-### Package v2 (v0.13) – what is added
+![A battle](docs/img/17-battle.png)
 
-`version: 2`, `schema: 2`. Everything from v1 stays; new per entity: `kuratorId` (when the page was imported from / pushed to Kurator before), `updatedAt`, `profile {race, age}` (race from the *Folk* relation, age from the Age section/prop), `image {file, kind, path}`, `sections[].hash` (sha1 of the section markdown), for locations `location.children`, `presentHere` (NPCs directly in the place) and `presentHereDeep` (including sub-places), and **`targets`** – the page already cut into Kurator's slots:
+There is also a **Traveling** library for journey encounters you have written (group them into *collections* for one trip or session) and **Synced blocks** – write a piece of text once (a faction's motto) and have it update everywhere you use it.
 
-```jsonc
-"targets": {
-  "summary":          { "markdown": "…", "hash": "sha1…" },
-  "profile.history":  { "markdown": "…", "hash": "…" },
-  "note:secrets":     { "markdown": "**Secrets**\n…", "hash": "…" },   // notes start with **Title**
-  "topic:dialog":     { "markdown": "…", "hash": "…" },
-  "beat:rumours":     { "markdown": "…", "hash": "…" },
-  "statblock":        { "value": { /* Kurator characterCard.statblock */ }, "hash": "…" },
-  "description":      { "markdown": "…", "hash": "…", "combined": true }, // description + body + atmosphere
-  "presence":         { "value": { … }, "hash": "…" }
-}
-```
+---
 
-Both tools merge against the same base text, because the hash is computed by Kodex. New in v0.14: `entity.quotes` (loose spoken lines of an NPC), `entity.presentIn` (the places an NPC is present in – relations and cards), and sub-places that were written as location cards (see *Location cards*). Stat blocks now carry structured `skills` (`{Perception: 1|2}` when the listed bonus equals ability mod + proficiency / expertise) and `skillOverrides` (`{Name: bonus}` for everything else). Assets are `[{ src, path? }]`. The mapping lives in `src/kuratorMap.js` (role ↔ key) – roles it does not know travel as notes.
+## Shortcuts you'll actually use
 
-### Import from Kurator (review → merge → apply)
+Everything is changeable in **Settings › Shortcuts** (**Ctrl+,**). Mac users: use **Cmd** instead of Ctrl.
 
-Kurator sends a package `astratera-kurator-export` (`{format, app, exportedAt?, source{campaign{id,name}} | context{campaignId,campaignName}, entities:[{kuratorId, kodexId|null, kind, name, summary?, profile?, statblock?, targets:{key:{markdown|value, hash?, base? (a sha1, or the old text), baseHash?, title?}}}]}`; keys Kodex has no section for (`topic:k_…`, `beat:k_…`) come in as a note “From Kurator: <title>”). Nothing is applied silently: the sidebar shows **⇄ From Kurator (N)**, the **review dialog** lists every entity and every slot as a three-way diff (*base* = what was last exchanged, *Kurator*, *Kodex*) with a status:
+| Keys | What it does |
+|---|---|
+| **Ctrl+K** | Search everything |
+| **Ctrl+P** | Jump to a page by name |
+| **Alt+I** | Quick idea |
+| **Alt+T** | Quick to-do |
+| **Alt+P** | Unfold / fold the pinned note |
+| **Alt+N** | Pick an NPC name |
+| **Alt+A** | Add a section to this page |
+| **Alt+←  /  Alt+→** | Back / forward |
+| **Ctrl+T / Ctrl+W** | New / close tab |
 
-| status | meaning | default |
-|---|---|---|
-| new | Kodex has nothing there | take |
-| update | only Kurator changed | take |
-| conflict | both changed | **keep Kodex** (skip) |
-| same / kodex | nothing to do / only Kodex changed | – |
-| read only | e.g. the loose page body, race, presence, the combined location description | – |
+In the desktop app, the quick-capture hotkeys also work while another program is in front. You can change those in the same Settings screen.
 
-Choose per row (*Take Kurator*, *Keep Kodex*, for combined rows *Both* / *As note*), then **Apply** – a snapshot is taken first, so every page can be rolled back from its history. New entities become pages (NPC / location) with `external.kurator = {id, campaignId, campaignName, importedAt}`; unknown roles go into a *Notes* section titled *From Kurator: …*. *Decide later* keeps the package in the queue. Code: `src/kuratorImport.js` (`planImport`, `applyImport`), `renderer/views/kuratorReview.js`.
+---
 
-### Live link ("Push to Kurator" / "Push to Kodex")
+## Working with Kurator
 
-While running, each app writes a small **endpoint file** `<endpointsDir>/<app>.json` (`%APPDATA%\Astratera\endpoints`, else `~/.config/astratera/endpoints`; override with `ASTRATERA_ENDPOINTS_DIR`) containing `{app, apiVersion: 1, port, token, pid, startedAt, context}`. Kodex reads `kurator.json` the same way; if Kurator is running, the export dialog shows **Push to Kurator** and the pages show **Open in Kurator**.
+On any page, **Export to Kurator…** sends it – with the sections you chose – to Astratera Kurator's session notes. DC checks and NPC dialog are shared the same way. Hidden sections never leave Kodex. (Battles, to-dos and ideas stay in Kodex.)
 
-Kodex' own loopback API (127.0.0.1 only, Host/Origin checked, `Authorization: Bearer <token>`):
+## Kodex online (optional)
 
-- `GET /astratera/v1/ping` – `{app, apiVersion, version}`
-- `POST /astratera/v1/import` – body = an `astratera-kurator-export` package (JSON only, otherwise 415) → `202 {importId, status: "pending-review", counts, message, ids: {}}`; it lands in the review dialog and brings the window to the front. `ids` is empty because the user decides first – the final `{kuratorId: kodexId}` map is in `GET …/import/<id>` once it is applied
-- `GET /astratera/v1/import/<id>` – `{importId, status: pending-review | applied | cancelled, report, ids}`; once applied `report.entities[{kuratorId, kodexId, …}]` and `ids {kuratorId: kodexId}`
-- `POST /astratera/v1/open` – `{kodexId | kuratorId, section?}` focuses a page
+Have your own website with PHP? A small package puts your campaign in a browser so you can use it from a tablet at the table. Upload the folder, log in with your site's admin account, done. The desktop app can **sync** with it with one button. The package and its instructions are in `astratera-kodex-online-vX.zip` (made with `node scripts/pack-online.js`).
 
-A push **never applies anything on its own**. Fallback without a running partner: *Send* writes `<name>.part`, renames it, then creates `<name>.ready` as a sibling marker (the watcher renames handled markers to `.ready.done` / `.ready.error`). Kodex scans its own inbox every 5 s (`kurator.returnInbox`). Code: `src/live.js`, routes `kurator/*` in `src/server.js`.
+## Importing
 
-*Not tested in the sandbox:* the Electron shell (focus on push, `astratera-*:` protocol hand-off, downloads) – the logic is covered by `kuratorLive.test.js` and `kuratorReview.e2e.js`.
+- **From Notion:** in Notion choose *Export → Everything → HTML, include subpages* and unzip it. In the desktop app, press **Import from Notion** on the Home screen (or *File › Import Notion export*), pick the unzipped folder and an empty folder for your new campaign. Pages, formatting, links, pictures and tags come across; your current campaign is not touched.
+- **Your own notes:** paste text anywhere – headings, lists and links come along.
 
-## Encounters (v0.16)
+## Safety net
 
-The sidebar has an **Encounters** category with **Battle** and **Traveling** (Library, Collections). These pages are left out of the Pages tree and the Types list.
+Kodex keeps an automatic **backup** of every page when it changes and a **trash** you can restore from. Your campaign is plain files – put the folder in Dropbox or Git if you like.
 
-- **Battle** (page type *Battle*): *New battle*, then **＋ Add creature…** from a monster / NPC page that has a stat block **or stat properties (AC, HP, CR … – imported bestiary pages)**, from a preset, or blank. Each creature keeps a snapshot of its stat block (↻ updates it from the page, ↗ opens it); ▸ unfolds the card. The block shows the XP of the fight and a difficulty tier (Low / Moderate / High / Over budget) for the party size and level you set – an approximation of the 2024 XP budget. A battle is an ordinary page otherwise (tactics, terrain …). **Battles are not exported to Kurator.** `/battle card` writes a battle straight into another page – e.g. into a travelling encounter.
-- **Run the fight (v0.18):** **▶ Run battle** at the bottom of a battle block rolls initiative for every creature (d20 + the stat block's initiative; several of a kind are numbered) and switches to the run view: creatures sorted by initiative, **▶ marks whose turn it is** (click the marker to jump), **Next turn ▶ / ◀** move on and count the **round**. Per combatant: initiative (editable), AC, **current / max HP** with a bar, **− / + / T** for damage / healing / temporary HP (type a number, Enter = damage; temp HP soak damage first), **condition chips** (2024 conditions or free text) and the stat block (▤) right in the row. Defeated monsters are greyed out and skipped; player characters at 0 HP keep their turn (death saves). **＋ Combatant** adds your party members or late arrivals (name, initiative, optional HP); **🎲 Initiative** re-rolls the monsters; **End battle** returns to the creature list. The fight is saved in the page (it survives a restart) and works in **read mode**, too. Battles still never go to Kurator.
-- **Library** (page type *Travel encounter*): every travelling encounter is a normal, **empty** page with chips for **default properties** – *Environment*, *Danger*, *Time of day* (Settings › **Encounters** edits the list: one `Name: option, option` per line, `*` after the name = several choices; *Reset* brings the defaults back). They are saved as page properties, shown as columns, usable in *Group by* in the library and as filter chips in the collection's *Add from library…* picker (no template sections – a template can still be set in Settings › Sections; add NPC / location / item / battle cards, dialog, quotes like anywhere). The list is the usual type browser: group by tag, search, table / gallery / list.
-- **Collections** (page type *Encounter collection*): the **builder**. Above the list a **🧭 Route** says where the journey goes: a start, an end, places in between (*＋ Via*, ⇄ swaps) – each a place page or just a typed name – and a note (distance, days). Route places are linked to the collection, so it shows up on those places; the route is a column in the collections table and part of `encounterCollections[].route` in the export. *Add from library…* (search + tag filter, several at once) or *New encounter* – the encounters get an index in order (↑ ↓ ✕). The die at the top follows the count: 4 → d4, 6 → d6 … , 3 → d6 (1–2 / 3–4 / 5–6), 5 → d10 (pairs), 7 → d8 *reroll 8*. **🎲 Roll** highlights the result. `/encounter collection card` puts a collection into a session page.
-- **Export:** a travelling encounter exports like any page (*Export to Kurator…* in its Location row) with `kind: "encounter"`: sections as for a location (summary, description, beats, notes), NPC cards → NPCs present in it, place cards → locations tied to it (`encounterId`), items → sections. Exporting a **collection** brings all its encounters and `encounterCollections[]` with the die (`label`, `die`, `count`, `kind`) and each encounter's index and roll range (v0.18.1 adds `die` / `count`). Details for the Kurator side: `handover/kodex-v016-notes-for-kurator.md`. Code: `src/encounters.js`, `src/export.js`.
+---
 
-## Layout
+## For the curious
 
-```
-electron/main.js        desktop shell (local server, single instance, astratera-lore:// links)
-src/server.js           HTTP API + static files (127.0.0.1, token cookie)  – the UI only talks to this
-src/store.js            plain-file workspace, atomic writes, rolling snapshots
-src/editor/schema.js    document schema (shared by editor, importer, tests, future Kurator export)
-src/export.js           Kurator export package v2 (plan / build / render / zip) – pure, works on a workspace adapter
-src/kuratorMap.js       Kodex role ↔ Kurator slot mapping, targets + hashes
-src/kuratorImport.js    three-way plan / apply for packages coming from Kurator
-src/live.js             endpoint files, loopback API, inbox markers
-src/zip.js              tiny zip writer
-src/nameGen.js          offline name suggestions (n-gram model, seeded)
-src/nameList.js         name list text / CSV import–export, "collect from pages" plan
-src/synced.js           synced block helpers (references, expand) – shared with the future Kurator export
-src/statblock.js        stat block data + maths (2024 layout, attack helper, text/Markdown) – shared with Kurator export
-src/dcCheck.js          DC checks (Kurator's model): rules, package form, hashes
-src/workspaces.js       recent workspaces, new, save as (copy), names
-src/statText.js         stat block from text (D&D Beyond / book / Kodex text) + conversion of old Stats sections
-src/timeline.js         timelines: events, ranges, tracks, ordering, layout helpers – shared with Kurator export
-src/importer/           Notion HTML+CSV importer
-renderer/               UI (TipTap/ProseMirror editor, sidebar, tabs, database views)
-test/                   fidelity check + editor e2e
-```
+- Built with Electron and plain JavaScript; the campaign is JSON files in a folder. Nothing leaves your computer unless *you* use the online package.
+- Retake the screenshots with `node scripts/screenshots.js` (uses the demo campaign in `scripts/demo-workspace.js`).
+- Run the tests with `npm test`. Version history: [CHANGELOG.md](CHANGELOG.md).
+- Licence: the code is MIT. Third-party licences: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
 
-## Roadmap
+## Licences and credits
 
-1. ✅ Editor · 2. ✅ Notion import + fidelity report · 3. ✅ pages / sidebar / tabs / Ctrl+K / database views
-4. ✅ Location hierarchy + Atlas (unsorted list, multi-select, side panel, tag wizard, residents view)
-5. ✅ **Modular pages: sections with roles** (v0.4). heading → section, per-section "hidden from players" + player view and auto-detect on import came in v0.11; still to do: section templates editor in the UI
-6. ✅ Ideas inbox (rich text, kinds, `Alt+I` tap = Inbox / double tap = this page, side panel, global hotkey) and ✅ synced blocks with safe deletion, handles, history, unsync everywhere (v0.6/v0.7); page delete + Trash
-7. ✅ **Stat blocks** (2024 layout, Villager default, attack helper, copy / import from properties) and **timelines** (v0.8) – v0.9: stat blocks merged into the Stats section + Kurator format, timeline playhead / types / today panel / ranges / edit mode / event blocks in text, idea groups
-8. ✅ Kurator export (v0.12, package v2 + import/review/merge + live link v0.13; location + sub-places + NPCs, sections by role, stat blocks, pictures, optional checkpoints) + `astratera-lore://open/<workspace>/<pageId>?section=<role>&focus=0`; the Kurator-side importer is being built in the Kurator project
-9. Own-server sync, player-safe subset
-
-Done since: ✅ NPC name list, ✅ player colours / bands on timelines, ✅ resolve selection (v0.10), ✅ heading → section, hidden from players + player view, auto-detect on import, ✅ page cards (v0.11), ✅ name list: collect / suggestions / bulk / import–export / random (v0.12), ✅ Kurator interface: package v2, import with review, live push both ways (v0.13), ✅ location cards (nested), quotes as dialog (v0.14).
-
-Later:
-- **Optional AI helper** (asks on first start, off by default): random NPC names by race, spelling check, "give this NPC a stat block for a strong mage", "find all sections on this page and convert them into real sections"
-
-Smaller ideas: Notion zip import, column resizing, saved tab sets, map positions and road distances in the Kurator export, stat block presets (more creatures), weather / random event rolls for travel, map pins on the player view.
+- **Stat block presets.** The humanoid, beast, monster and undead presets include material from the System Reference Document 5.2 (“SRD 5.2”) by Wizards of the Coast LLC, available at <https://www.dndbeyond.com/srd>. The SRD 5.2 is licensed under the Creative Commons Attribution 4.0 International License, available at <https://creativecommons.org/licenses/by/4.0/legalcode>. The sci-fi presets are original.
+- Kodex is an independent fan tool, compatible with fifth edition. It is not affiliated with, endorsed or sponsored by Wizards of the Coast. “Dungeons & Dragons” and “D&D” are trademarks of Wizards of the Coast LLC.
+- Icons: Tabler Icons (MIT). Emoji data: emojibase (MIT). Details in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).

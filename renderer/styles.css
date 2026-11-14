@@ -1061,7 +1061,7 @@ body.read-mode .cx-bandgrip { display: none !important; }
 .cx-pinchip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: 6px; color: var(--text); font-size: 13px; flex: none; max-width: 340px; background: rgba(240,163,92,.13); margin-right: 4px; }
 .cx-pinchip[hidden] { display: none; }
 .cx-pinchip:hover, .cx-pinchip.is-open { background: rgba(240,163,92,.26); }
-.cx-pinchip b { font-weight: 600; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-pinchip b { font-weight: 600; flex: none; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cx-pin-n { font-size: 11px; padding: 0 6px; border-radius: 8px; background: rgba(255,255,255,.12); line-height: 16px; }
 .cx-pin-last { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 @media (max-width: 1100px) { .cx-pin-last { display: none; } }
@@ -1104,3 +1104,24 @@ body.read-mode .cx-bandgrip { display: none !important; }
 .cx-ipk-none { padding: 16px 6px; font-size: 13px; }
 .cx-ipk-foot { display: flex; gap: 8px; align-items: center; } .cx-ipk-foot[hidden] { display: none; } .cx-ipk-paste { flex: 1; } .cx-ipk-paste.is-bad { border-color: #d9534f; }
 .cx-tdm-icobtn { cursor: pointer; font-size: 17px; padding: 2px 0; display: inline-flex; align-items: center; justify-content: center; }
+
+/* ---- to-dos linked into other lists */
+.cx-td-row.is-ref { background: rgba(255,255,255,.02); } .cx-td-row.is-ref .cx-td-grip { cursor: default; color: var(--text-dim); opacity: .6; }
+.cx-td-from { font-size: 11.5px; padding: 0 7px; border-radius: 9px; line-height: 18px; color: var(--text); background: color-mix(in srgb, var(--k, #888) 22%, transparent); white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; align-self: center; } .cx-td-from:hover { background: color-mix(in srgb, var(--k, #888) 38%, transparent); }
+.cx-pin-row .cx-td-from { padding: 0 5px; opacity: .7; }
+.cx-tdm-places { max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; } .cx-tdm-places .cx-cap-pick-it { position: static; padding: 5px 8px; border-radius: 6px; cursor: pointer; } .cx-tdm-places .cx-cap-pick-it.is-on, .cx-tdm-places .cx-cap-pick-it:hover { background: var(--bg-active); } .cx-tdm-none { padding: 10px 4px; font-size: 13px; }
+.cx-set-fg { font-size: 12px; font-weight: 600; color: var(--text-dim); padding: 10px 0 2px; } .cx-set-row.is-fixed { opacity: .85; }
+
+.cx-sbp-attr { font-size: 12px; line-height: 1.4; } .cx-sbp-attr [data-attr] { cursor: pointer; text-decoration: underline; }
+
+/* to-do rail: the name gets the whole width, the due date sits under it */
+.cx-td-rtxt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.cx-td-rtxt .cx-td-rname { flex: none; }
+.cx-td-rtxt .cx-td-rdue { max-width: none; overflow: hidden; text-overflow: ellipsis; } .cx-td-rtxt .cx-td-rdue:empty { display: none; }
+
+.cx-set-icobtn { min-width: 44px; height: 32px; padding: 0 10px; }
+
+/* atlas: long place names wrap instead of being cut off; an empty map explains itself */
+.cx-at-col { width: 290px; }
+.cx-at-coltitle { white-space: normal; line-height: 1.25; text-overflow: clip; } .cx-at-card-title { white-space: normal; line-height: 1.3; }
+.cx-am-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; max-width: 320px; padding: 16px 20px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.35); }

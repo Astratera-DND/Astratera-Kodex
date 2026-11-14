@@ -41,8 +41,8 @@ const SHOTS = process.env.CODEX_SHOTS || null;
   // --- hidden from players
   const B = await mk({ title: "Hidden page", doc: { type: "doc", content: [tog("history", "History", "Open lore"), tog("secrets", "Secrets", "The truth"), tog("dialog", "Dialog", "Hello", { hidden: true })] } });
   await open(B); await page.waitForSelector(".cx-toggle-vis");
-  const marks = await page.$$eval(".cx-toggle[data-role]", (n) => n.map((x) => x.dataset.role + ":" + x.dataset.gm + ":" + x.querySelector(".cx-toggle-vis").textContent));
-  check("Secrets is hidden by its role, an explicit choice wins, the rest is shown", JSON.stringify(marks) === JSON.stringify(["history:0:👁", "secrets:1:🔒", "dialog:1:🔒"]), JSON.stringify(marks));
+  const marks = await page.$$eval(".cx-toggle[data-role]", (n) => n.map((x) => x.dataset.role + ":" + x.dataset.gm + ":" + x.querySelector(".cx-toggle-vis").dataset.state + ":" + (x.querySelector(".cx-toggle-vis .cx-i") ? "icon" : "text")));
+  check("Secrets is hidden by its role, an explicit choice wins, the rest is shown", JSON.stringify(marks) === JSON.stringify(["history:0:shown:icon", "secrets:1:hidden:icon", "dialog:1:hidden:icon"]), JSON.stringify(marks));
   const pill = await page.evaluate(() => getComputedStyle(document.querySelector('.cx-toggle[data-role=secrets] > .cx-toggle-content > :first-child'), "::after").content); check("hidden sections carry a marker", /HIDDEN/.test(pill), pill);
   await page.locator('.cx-toggle[data-role=history] > .cx-toggle-vis').dispatchEvent("mousedown"); await page.waitForTimeout(300);
   const sh = await shape(); check("clicking the lock hides a section from players (stored on the section)", sh[0] === "toggle[history/0/true]:History", JSON.stringify(sh));

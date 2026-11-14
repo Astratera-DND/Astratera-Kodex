@@ -41,6 +41,12 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   await page.click('.cx-pin-row:has-text("Harbour") .cx-pin-text', { position: { x: 4, y: 6 } }); await page.waitForSelector(".cx-pin-edit .ProseMirror");
   await page.keyboard.press("End"); await page.keyboard.type(" (patrols)"); await page.keyboard.press("Enter"); await settle();
   check("clicking an item edits it in place", (await T()).items.some((i) => i.text === "Harbour is guarded at night (patrols)"), JSON.stringify((await T()).items.map((i) => i.text)));
+  // clicking elsewhere does NOT fold it; the chip does
+  await page.mouse.click(700, 600); await settle();
+  check("a click outside leaves the unfolded panel open", !(await page.$eval(".cx-pinpanel", (e) => e.hidden)), "");
+  await page.click("#btn-pin"); await settle();
+  check("a click on the chip folds it", await page.$eval(".cx-pinpanel", (e) => e.hidden), "");
+  await page.click("#btn-pin"); await page.waitForSelector(".cx-pinpanel:not([hidden])"); await settle();
   // Esc folds
   await page.click(".cx-pin-ed .ProseMirror"); await page.keyboard.press("Escape"); await settle();
   check("Esc folds the panel", await page.$eval(".cx-pinpanel", (e) => e.hidden), "");

@@ -63,9 +63,9 @@ const L2 = T.normalize({ lists: [{ id: "x", name: "x" }], items: [{ id: "q", lis
 assert.deepStrictEqual(T.itemsLinking(L2, "pg").map((i) => i.id), ["q"]);
 ok("page links in item text (typed <-> stored, open to-dos of a page)");
 
-// paste parser: the user's real Notion list
-const items = T.parsePaste(`Synod music + sfx?\nQuick Fire Commercial einfügen!\n\n* DM Tool\nLog Musik und sfx\n* [Astratera.de](http://Astratera.de)\n* VOr Akt Ende\n   * Animiertes Intro\n   * ~~Requliquary Cube bemalen~~\nSessionPrep:\nKompletter AKT 01\nMusik:\n   * Project Hail Mary\n* \n- [x] erledigt\n- [ ] offen`);
-assert.deepStrictEqual(items.map((i) => [i.text, i.type, i.done, i.level].join("|")), ["Synod music + sfx?|decision|false|0", "Quick Fire Commercial einfügen!|task|false|0", "DM Tool|task|false|0", "Log Musik und sfx|task|false|0", "Astratera.de|task|false|0", "VOr Akt Ende|task|false|0", "Animiertes Intro|task|false|1", "Requliquary Cube bemalen|task|true|1", "SessionPrep|head|false|0", "Kompletter AKT 01|task|false|0", "Musik|head|false|0", "Project Hail Mary|task|false|1", "erledigt|task|true|0", "offen|task|false|0"]);
+// paste parser: a messy list as pasted from Notion
+const items = T.parsePaste(`Tavern music + sfx?\nInsert the quick intro!\n\n* DM tool\nLog music and sfx\n* [Example site](http://example.com)\n* Before act end\n   * Animated intro\n   * ~~Paint the cube~~\nSession prep:\nComplete act 1\nMusic:\n   * Soundtrack idea\n* \n- [x] done one\n- [ ] open`);
+assert.deepStrictEqual(items.map((i) => [i.text, i.type, i.done, i.level].join("|")), ["Tavern music + sfx?|decision|false|0", "Insert the quick intro!|task|false|0", "DM tool|task|false|0", "Log music and sfx|task|false|0", "Example site|task|false|0", "Before act end|task|false|0", "Animated intro|task|false|1", "Paint the cube|task|true|1", "Session prep|head|false|0", "Complete act 1|task|false|0", "Music|head|false|0", "Soundtrack idea|task|false|1", "done one|task|true|0", "open|task|false|0"]);
 ok("paste: indentation = level, ~~struck~~ = done, 'Name:' = header, '?' = decision, links keep their label, empty bullets skipped");
 
 // page checkboxes
@@ -158,5 +158,17 @@ fs.rmSync(dir, { recursive: true, force: true }); ok("store: todos.json round tr
     assert.strictEqual(T.normalize({ lists: [{ id: "x", name: "x", groups: [{ id: "g", name: "g", color: "nonsense" }] }] }).lists[0].groups[0].color, null, "unknown colours are dropped");
     assert.strictEqual(T.templateFromList({ ...list, name: "L", icon: "✅", color: "blue" }, "copy").groups[0].color, "red", "saving a list as a template keeps the colours");
   }
+}
+{ // links: one item shown in several lists
+  const d = T.normalize({ lists: [{ id: "a", name: "A", groups: [{ id: "g", name: "G" }] }, { id: "b", name: "B", groups: [{ id: "h", name: "H" }] }], items: [{ id: "i1", list: "a", group: "g", text: "Paint the dragon", also: [{ list: "b", group: "h" }, { list: "b", group: "h" }, { list: "a", group: "g" }, { list: "inbox" }, { list: "gone" }] }, { id: "i2", list: "b", group: "h", text: "own" }] });
+  assert.deepStrictEqual(d.items[0].also, [{ list: "b", group: "h" }], "duplicates, its own place, the Inbox and unknown lists are dropped");
+  assert.strictEqual(T.linkedAt(d, "b", "h").length, 1); assert.strictEqual(T.itemsIn(d, "b").length, 2);
+  assert.strictEqual(T.stats(d, "b").open, 1, "plain stats count items at home only (so sums over all lists count each item once)");
+  assert.strictEqual(T.stats(d, "b", true).open, 2, "…with linked items they count in the list itself");
+  assert.strictEqual(T.stats(d, "a").open + T.stats(d, "b").open, 2, "the sum over all lists has no doubles");
+  T.applyOps(d, [{ op: "put", coll: "lists", value: { id: "b", groups: [] } }]); assert.deepStrictEqual(d.items[0].also, [{ list: "b", group: null }], "a link into a removed group falls back to the list");
+  T.applyOps(d, [{ op: "put", coll: "items", value: { id: "i1", list: "b", group: null } }]); assert.ok(!d.items[0].also, "moving the item to the place it was linked to makes the link redundant");
+  T.applyOps(d, [{ op: "put", coll: "items", value: { id: "i1", also: [{ list: "a", group: "g" }] } }]); T.applyOps(d, [{ op: "del", coll: "lists", id: "a" }]); assert.ok(!d.items.find((i) => i.id === "i1").also, "deleting a list drops links into it");
+  ok("links into other lists");
 }
 console.log("todos ok");

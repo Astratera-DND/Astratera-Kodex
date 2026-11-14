@@ -41,7 +41,7 @@ export function pickIcon({ current = "", title = "Choose an icon", removable = t
         grid.innerHTML = names.length ? `<div class="cx-ipk-sec is-icons">${names.map(kodexBtn).join("")}</div>` : `<div class="cx-dim cx-ipk-none">No Kodex icon matches.</div>`; return;
       }
       if (words.length) {
-        cats.innerHTML = ""; const hits = ALL.filter((x) => words.every((w) => x.w.split(" ").some((t) => t.startsWith(w)) || x.w.includes(w))).slice(0, 240);
+        cats.innerHTML = ""; const hits = ALL.filter((x) => words.every((w) => x.w.split(" ").some((t) => t.startsWith(w)))).slice(0, 240); // word beginnings only ("ship" must not find "worship")
         grid.innerHTML = hits.length ? `<div class="cx-ipk-sec">${hits.map((x) => emojiBtn(x.e)).join("")}</div>` : `<div class="cx-dim cx-ipk-none">No emoji matches – paste one below.</div>`; return;
       }
       const rec = recentGet();

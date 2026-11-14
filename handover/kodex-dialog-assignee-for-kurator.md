@@ -19,7 +19,7 @@ Each Dialog section **with** a speaker is its own target on the entity it is wri
     "title": "Dialog",
     "toggle": true,
     "dialog": true,
-    "assignee": { "id": "<Kodex page id of the NPC>", "name": "Rendok", "kuratorId": "<Kurator id of that NPC or null>" }
+    "assignee": { "id": "<Kodex page id of the NPC>", "name": "Corvin", "kuratorId": "<Kurator id of that NPC or null>" }
   }
 }
 ```

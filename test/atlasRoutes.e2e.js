@@ -71,7 +71,7 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   // ---- a route between two systems (cities deep inside them)
   const SOL = await mk({ title: "Sol", type: "system", map: { x: 0.2, y: 0.5, s: 0.3, shape: "circle" }, space: { ar: 1, size: 40, unit: "AU" } });
   const VEGA = await mk({ title: "Vega", type: "system", map: { x: 0.8, y: 0.5, s: 0.3, shape: "circle" }, space: { ar: 1, size: 40, unit: "AU" } });
-  const TERRA = await mk({ title: "Terra", type: "planet", placeParent: SOL, map: { x: 0.5, y: 0.5, s: 0.6, shape: "circle" } });
+  const TERRA = await mk({ title: "Aldoria", type: "planet", placeParent: SOL, map: { x: 0.5, y: 0.5, s: 0.6, shape: "circle" } });
   const LYRA = await mk({ title: "Lyra", type: "planet", placeParent: VEGA, map: { x: 0.5, y: 0.5, s: 0.6, shape: "circle" } });
   const KARTHY = await mk({ title: "Karthy", type: "city", placeParent: TERRA, map: { x: 0.5, y: 0.5, s: 0.2, shape: "pin" } });
   const DURA = await mk({ title: "Dura", type: "city", placeParent: LYRA, map: { x: 0.5, y: 0.5, s: 0.2, shape: "pin" } });

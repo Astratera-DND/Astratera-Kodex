@@ -1,7 +1,7 @@
 /**
  * "Resolve" on raw text, the pure part (works on ProseMirror JSON blocks; the editor glue lives in renderer/editor/resolve.js):
  *   explode(blocks)    one paragraph with line breaks (Shift+Enter) whose lines are "Alter: 130", "Historie:" or a quotation → one paragraph per line
- *   structure(blocks)  on an NPC page "Alter: 130 Jahre" / "Rasse: Warborn" lines leave the text and come back as { age, race };
+ *   structure(blocks)  on an NPC page "Alter: 130 Jahre" / "Rasse: Stormborn" lines leave the text and come back as { age, race };
  *                      a line that names a section ("Historie:", "Geheimnisse", "Lebensdauer: 250 Jahre") plus everything below it up to the next
  *                      section line becomes a section toggle with that role.
  * CommonJS like the other shared modules.

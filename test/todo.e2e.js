@@ -255,6 +255,31 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   check("a hit inside a collapsed group is unfolded and shown", (await page.textContent(".cx-td-main h1")) === "Find A" && (await page.$$('.cx-td-row[data-id="fi1"]')).length === 1, await page.textContent(".cx-td-main h1"));
   await page.evaluate(() => window.cx.todoOps(["fa", "fb"].map((id) => ({ op: "del", coll: "lists", id })))); await settle();
 
+  // --- a to-do linked into another list: shown there, one item, no doubles in the overviews
+  await page.evaluate(() => window.cx.todoOps([{ op: "put", coll: "lists", value: { id: "pa", name: "Paint minis", groups: [{ id: "pg1", name: "Big miniature", parent: null, order: 0 }] } }, { op: "put", coll: "lists", value: { id: "pb", name: "Session 20", groups: [{ id: "pg2", name: "Prep", parent: null, order: 0 }] } },
+    { op: "put", coll: "items", value: { id: "pi1", list: "pa", group: "pg1", text: "Base-coat the dragon", type: "task", order: 1 } }, { op: "put", coll: "items", value: { id: "pi2", list: "pb", group: "pg2", text: "Own prep item", type: "task", order: 1 } }])); await settle();
+  await page.click('.cx-td-rl[data-sel="pa"]'); await settle();
+  await page.hover('.cx-td-row[data-id="pi1"]'); await page.click('.cx-td-row[data-id="pi1"] [data-act="menu"]'); await page.waitForSelector(".cx-menu >> text=Also show in another list"); await page.click(".cx-menu >> text=Also show in another list");
+  await page.waitForSelector(".cx-tdm-places"); await page.keyboard.type("s20 pre"); await page.waitForTimeout(150); await page.keyboard.press("Enter"); await settle();
+  check("the item now also lives in Session 20 › Prep", JSON.stringify((await T()).items.find((i) => i.id === "pi1").also) === JSON.stringify([{ list: "pb", group: "pg2" }]), JSON.stringify((await T()).items.find((i) => i.id === "pi1")));
+  check("…and still only once in the data", (await T()).items.filter((i) => /dragon/.test(i.text)).length === 1, "");
+  await page.click('.cx-td-rl[data-sel="pb"]'); await settle();
+  check("it is shown in the other list as a linked row (with a ↗ chip to the original)", (await page.$$('.cx-td-row.is-ref[data-id="pi1"] .cx-td-from')).length === 1 && /Paint minis/.test(await page.textContent('.cx-td-row.is-ref[data-id="pi1"] .cx-td-from')), "");
+  check("that list counts it (2 open) – the rail count too", /2 open|2/.test(await page.textContent('.cx-td-rl[data-sel="pb"]')) && /2 \/ 2|0 \/ 2/.test(await page.textContent(".cx-td-lsub")), await page.textContent(".cx-td-lsub"));
+  await page.click('.cx-td-rl[data-sel="kinds"]'); await settle();
+  check("the By kind overview shows the linked to-do once", (await page.$$('.cx-td-row[data-id="pi1"]')).length === 1, (await page.$$('.cx-td-row[data-id="pi1"]')).length);
+  await page.click('.cx-td-rl[data-sel="pb"]'); await settle();
+  await page.click('.cx-td-row[data-id="pi1"] [data-act="chk"]'); await settle();
+  check("ticking it in the linked list ticks the one item", (await T()).items.find((i) => i.id === "pi1").done === true, "");
+  check("…and that finished its home list, which was archived as usual", (await T()).lists.find((l) => l.id === "pa").archived === true, "");
+  await page.evaluate(() => window.cx.todoOps([{ op: "put", coll: "items", value: { id: "pi1", done: false } }, { op: "put", coll: "lists", value: { id: "pa", archived: false } }])); await settle();
+  await page.click('.cx-td-rl[data-sel="pb"]'); await settle(); await page.hover('.cx-td-row.is-ref[data-id="pi1"]'); await page.click('.cx-td-row.is-ref[data-id="pi1"] [data-act="menu"]'); await page.waitForSelector(".cx-menu >> text=Remove this link"); await page.click(".cx-menu >> text=Remove this link"); await settle();
+  check("Remove this link takes it out of the second list only", (await page.$$('.cx-td-row[data-id="pi1"]')).length === 0 && !(await T()).items.find((i) => i.id === "pi1").also && !!(await T()).items.find((i) => i.id === "pi1"), "");
+  await page.evaluate(() => window.cx.todoOps([{ op: "put", coll: "items", value: { id: "pi1", also: [{ list: "pb", group: null }] } }])); await settle();
+  await page.keyboard.press("Control+f"); await page.waitForSelector(".cx-search-input"); await page.keyboard.type("dragon"); await page.waitForTimeout(250);
+  check("Ctrl+F in the second list finds the linked item (once)", (await page.$$(".cx-search-item")).length === 1, (await page.$$(".cx-search-item")).length); await page.keyboard.press("Escape");
+  await page.evaluate(() => window.cx.todoOps(["pa", "pb"].map((id) => ({ op: "del", coll: "lists", id })))); await settle();
+
   // --- persisted
   const f = file(); check("everything is in todos.json", f && f.lists.length >= 3 && f.items.length > 8 && f.sessions.length === 1, f ? f.lists.length + "/" + f.items.length : "no file");
   check("no page errors", errs.length === 0, errs.join(" | "));

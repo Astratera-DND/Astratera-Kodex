@@ -4,8 +4,9 @@
  * Everything is written to codex.json (`shortcuts`, `sectionRoles`, `sectionTemplates`) as differences to the built-in defaults, so a reset removes the entry.
  */
 import { cx, api, esc, TYPES, COLOR_NAMES, confirmBox } from "../cx.js";
-import { SHORTCUTS, CATEGORIES, recording, specsOf, specFromEvent, conflictOf, setShortcut, isCustom, prettySpec } from "../shortcuts.js";
+import { SHORTCUTS, CATEGORIES, FIXED_KEYS, recording, specsOf, specFromEvent, conflictOf, setShortcut, isCustom, prettySpec } from "../shortcuts.js";
 import { ROLES, TEMPLATES } from "../../src/editor/roles.js";
+import { pickIcon } from "./iconPicker.js";
 import * as ENC from "../../src/encounters.js";
 
 const save = () => api.saveSettings(cx.settings).catch(() => {});
@@ -85,6 +86,28 @@ export function openSettings(tab = "shortcuts") {
       row.querySelector("[data-reset]").onclick = () => { setShortcut(id, null); save(); renderShortcuts(); };
     });
     const all = body.querySelector("[data-reset-all]"); all.onclick = () => { delete cx.settings.shortcuts; save(); renderShortcuts(); };
+    // keys that work from anywhere on the computer (desktop app only)
+    const cats = body.querySelector(".cx-set-cats"); const glob = document.createElement("div"); glob.className = "cx-set-cat"; glob.hidden = true; cats.appendChild(glob); drawGlobal(glob);
+    if (!q) cats.insertAdjacentHTML("beforeend", `<div class="cx-set-cat"><div class="cx-set-h">Inside the tools (fixed)</div><div class="cx-set-fixed">${FIXED_KEYS.map((g) => `<div class="cx-set-fg">${esc(g.group)}</div>${g.rows.map(([k, d]) => `<div class="cx-set-row is-fixed"><div class="cx-set-name">${esc(d)}</div><div class="cx-set-keys"><span class="cx-keys">${esc(k)}</span></div></div>`).join("")}`).join("")}</div></div>`);
+  }
+  /** Global hotkeys of the desktop app: Electron accelerators in its config file ("CommandOrControl+Alt+I"), shown / recorded like the others ("Ctrl+Alt+I"). */
+  const toSpec = (a) => String(a || "").replace(/CommandOrControl|CmdOrCtrl|Control/g, "Ctrl").replace(/Command|Cmd/g, "Ctrl");
+  const toAccel = (s) => String(s || "").replace(/^Ctrl\b|(?<=\+)Ctrl\b/g, "CommandOrControl");
+  async function drawGlobal(box) {
+    let h; try { h = await api.hotkeys(); } catch (e) { return; } if (!h || !h.available || !box.isConnected) return; box.hidden = false;
+    const defs = [["idea", "Quick idea from anywhere (also while Kurator has focus)"], ["todo", "Quick to-do from anywhere"]];
+    const row = ([k, name]) => `<div class="cx-set-row" data-gk="${k}"><div class="cx-set-name">${esc(name)}</div><div class="cx-set-keys${h[k] !== h.defaults[k] ? " is-custom" : ""}"><span class="cx-keys" data-keys>${esc(h[k] ? prettySpec(toSpec(h[k])) : "off")}</span><span class="cx-set-msg" data-msg></span></div><button type="button" class="cx-btn" data-change>Change</button><button type="button" class="cx-btn cx-btn-ghost" data-off>Off</button><button type="button" class="cx-btn cx-btn-ghost" data-reset${h[k] !== h.defaults[k] ? "" : " disabled"}>Reset</button></div>`;
+    box.innerHTML = `<div class="cx-set-h">Desktop app – works from anywhere</div><div class="cx-set-list">${defs.map(row).join("")}</div>`;
+    const apply = async (k, accel, msg) => { const r = await api.setHotkeys({ [k]: accel }).catch(() => null); if (r && r.failed && r.failed.includes(k)) { msg.textContent = "That key is taken by another program – pick another one."; } drawGlobal(box); if (r && r.failed && r.failed.includes(k)) setTimeout(() => { const m = box.querySelector(`[data-gk="${k}"] [data-msg]`); if (m) m.textContent = "That key is taken by another program."; }, 50); };
+    box.querySelectorAll("[data-gk]").forEach((rw) => {
+      const k = rw.dataset.gk; const msg = rw.querySelector("[data-msg]"), keys = rw.querySelector("[data-keys]");
+      rw.querySelector("[data-off]").onclick = () => apply(k, "", msg); rw.querySelector("[data-reset]").onclick = () => apply(k, h.defaults[k], msg);
+      rw.querySelector("[data-change]").onclick = () => {
+        stopCapture(); keys.textContent = "Press the new keys…"; keys.classList.add("is-rec");
+        const fn = (e) => { e.preventDefault(); e.stopPropagation(); if (e.key === "Escape") { stopCapture(); drawGlobal(box); return; } const r = specFromEvent(e); if (!r) return; if (!r.valid) { msg.textContent = "Add Ctrl or Alt."; return; } stopCapture(); apply(k, toAccel(r.spec), msg); };
+        capturing = { fn }; recording.on = true; window.addEventListener("keydown", fn, true);
+      };
+    });
   }
 
   // ---- editor behaviour
@@ -123,7 +146,7 @@ export function openSettings(tab = "shortcuts") {
     const builtin = ROLES.some((x) => x.id === r.id); const changed = builtin && !!roleEntry(r);
     const open = openRole === r.id;
     return `<div class="cx-set-role${open ? " is-open" : ""}" data-role="${esc(r.id)}"><div class="cx-set-role-head" data-toggle><span class="cx-tag cx-tag-${r.color || "gray"}">${esc(r.icon || "🏷")} ${esc(r.name || r.id)}</span>${r.gm ? `<span class="cx-dim">GM-only</span>` : ""}${changed ? `<span class="cx-dim">changed</span>` : ""}${builtin ? "" : `<span class="cx-dim">own</span>`}<span class="cx-dim cx-set-id">${esc(r.id)}</span></div>
-      ${open ? `<div class="cx-set-role-body"><label>Name<input class="cx-input" data-f="name" value="${esc(r.name || "")}"></label><label>Icon<input class="cx-input" data-f="icon" value="${esc(r.icon || "")}" maxlength="4" style="width:70px"></label><label>Colour<select class="cx-input" data-f="color">${COLOR_NAMES.map((c) => `<option${c === r.color ? " selected" : ""}>${c}</option>`).join("")}</select></label><label class="cx-set-wide">Aliases<input class="cx-input" data-f="aliases" value="${esc((r.aliases || []).join(", "))}"></label><label class="cx-set-check"><input type="checkbox" data-f="gm"${r.gm ? " checked" : ""}> GM-only (hidden from players by default)</label>
+      ${open ? `<div class="cx-set-role-body"><label>Name<input class="cx-input" data-f="name" value="${esc(r.name || "")}"></label><label>Icon<input type="hidden" data-f="icon" value="${esc(r.icon || "")}"><button type="button" class="cx-btn cx-set-icobtn" data-pick-icon title="Choose an icon">${esc(r.icon || "🏷")}</button></label><label>Colour<select class="cx-input" data-f="color">${COLOR_NAMES.map((c) => `<option${c === r.color ? " selected" : ""}>${c}</option>`).join("")}</select></label><label class="cx-set-wide">Aliases<input class="cx-input" data-f="aliases" value="${esc((r.aliases || []).join(", "))}"></label><label class="cx-set-check"><input type="checkbox" data-f="gm"${r.gm ? " checked" : ""}> GM-only (hidden from players by default)</label>
         <div class="cx-modal-actions">${builtin ? `<button type="button" class="cx-btn" data-role-reset${changed ? "" : " disabled"}>Reset to default</button>` : `<button type="button" class="cx-btn cx-btn-danger-ghost" data-role-del>Delete role</button>`}</div></div>` : ""}</div>`;
   }
   function readRole(el) {
@@ -135,6 +158,7 @@ export function openSettings(tab = "shortcuts") {
       const id = el.dataset.role;
       el.querySelector("[data-toggle]").onclick = () => { openRole = openRole === id ? null : id; renderSections(); };
       el.querySelectorAll("[data-f]").forEach((f) => f.addEventListener("change", () => { writeRole(readRole(el)); save(); renderSections(); }));
+      const pk = el.querySelector("[data-pick-icon]"); if (pk) pk.onclick = async () => { const h = el.querySelector("[data-f=icon]"); const v = await pickIcon({ current: h.value, title: "Section icon", removable: false }); if (v) { h.value = v; h.dispatchEvent(new Event("change")); } };
       const reset = el.querySelector("[data-role-reset]"); if (reset) reset.onclick = () => { removeRole(id); save(); renderSections(); };
       const del = el.querySelector("[data-role-del]"); if (del) del.onclick = async () => { if (!(await confirmBox({ title: "Delete role", body: "Delete the role “" + cx.role(id).name + "”? Sections that use it keep their content and show the plain role id; it is removed from the page templates.", ok: "Delete", danger: true }))) return; removeRole(id); openRole = null; save(); renderSections(); };
     });

@@ -137,19 +137,19 @@ t("a Dialog section with a speaker is its own topic with the assignee – on a l
   const nested = ws.store.bar.doc.content[0].content.find((n) => n.attrs && n.attrs.kkey === "d_abc12345"); assert.ok(nested && nested.attrs.who === "mara" && /Sit down, friend/.test(JSON.stringify(nested)) && res, JSON.stringify(ws.store.bar.doc).slice(0, 400));
 });
 t("race and age arrive in the Race and Age FIELDS (existing NPC, new NPC, race without a page), Kodex's own race is not overwritten", () => {
-  const pg = { ...pages, forge: { id: "forge", kind: "page", type: "folk", title: "Forgekin", doc: doc(P("Smiths.")) },
+  const pg = { ...pages, forge: { id: "forge", kind: "page", type: "folk", title: "Ironborn", doc: doc(P("Smiths.")) },
     tov: { id: "tov", kind: "page", type: "npc", title: "Tovrek Harn", props: [], relations: [], doc: doc(P("Gruff.")) },
     own: { id: "own", kind: "page", type: "npc", title: "Own", props: [{ name: "Age", type: "text", value: "40" }], relations: [{ name: "Race", id: "heart", title: "Hearthhold" }], doc: doc(P("x")) } };
   const { src, ws } = makeWs(pg);
   const prof = (race, age) => ({ race, age });
-  const r1 = KI.applyImport({ ws, src }, pkgOf({ kuratorId: "npc_t", kodexId: "tov", kind: "npc", name: "Tovrek Harn", profile: prof("Forgekin", "250"), targets: { "profile.race": { markdown: "Forgekin" }, "profile.age": { markdown: "250", baseHash: null } } }), { }); assert.ok(r1.ok);
+  const r1 = KI.applyImport({ ws, src }, pkgOf({ kuratorId: "npc_t", kodexId: "tov", kind: "npc", name: "Tovrek Harn", profile: prof("Ironborn", "250"), targets: { "profile.race": { markdown: "Ironborn" }, "profile.age": { markdown: "250", baseHash: null } } }), { }); assert.ok(r1.ok);
   const tv = ws.store.tov; assert.ok(tv.relations.some((r) => r.name === "Race" && r.id === "forge"), JSON.stringify(tv.relations)); assert.ok(tv.props.some((q) => q.name === "Age" && q.value === "250"), JSON.stringify(tv.props));
   assert.ok(/250/.test(JSON.stringify(tv.doc)), "the age section is still written");
   // a race Kodex has no page for: kept as a property; a new NPC gets everything from `profile`
   const r2 = KI.applyImport({ ws, src }, pkgOf({ kuratorId: "npc_n", kodexId: null, kind: "npc", name: "Nova", profile: prof("Zyrn", "31") }), {}, { newId: () => "nova" }); assert.ok(r2.ok);
   assert.ok(ws.store.nova.props.some((q) => q.name === "Age" && q.value === "31") && ws.store.nova.props.some((q) => q.name === "Race" && q.value === "Zyrn"), JSON.stringify(ws.store.nova.props));
   // Kodex already has a race: it stays; the age is only overwritten when the age text is taken
-  KI.applyImport({ ws, src }, pkgOf({ kuratorId: "npc_o", kodexId: "own", kind: "npc", name: "Own", profile: prof("Forgekin", "99"), targets: { "profile.race": { markdown: "Forgekin" } } }), {});
+  KI.applyImport({ ws, src }, pkgOf({ kuratorId: "npc_o", kodexId: "own", kind: "npc", name: "Own", profile: prof("Ironborn", "99"), targets: { "profile.race": { markdown: "Ironborn" } } }), {});
   assert.ok(ws.store.own.relations.some((r) => r.id === "heart") && !ws.store.own.relations.some((r) => r.id === "forge") && ws.store.own.props.find((q) => q.name === "Age").value === "40", JSON.stringify(ws.store.own));
 });
 function src0() { return makeWs(pages).src; }

@@ -71,6 +71,20 @@ const workspaceHost = {
     catch (e) { dialog.showErrorBox("Could not save the workspace", String(e && e.message || e)); }
   },
   new: (name) => workspaceHost.create(name),
+  /** Import an extracted Notion export (HTML & CSV) into a new workspace folder – File menu and the Home screen button. */
+  async importNotion() {
+    const src = await dialog.showOpenDialog({ properties: ["openDirectory"], title: "Select the extracted Notion export (HTML & CSV)" }); if (src.canceled) return;
+    const dst = await dialog.showOpenDialog({ properties: ["openDirectory", "createDirectory"], title: "Choose an empty folder for the new workspace" }); if (dst.canceled) return;
+    try { const { importNotion } = require("../src/importer/notion"); const report = await importNotion({ srcDir: src.filePaths[0], workspaceDir: dst.filePaths[0] }); await startServer(dst.filePaths[0]); windows.forEach((w) => w.loadURL(url));
+      dialog.showMessageBox({ message: `Imported ${report.pages} pages`, detail: `${report.unsupported && Object.keys(report.unsupported).length ? "Unsupported blocks: " + JSON.stringify(report.unsupported) : "No unsupported blocks."}\nSee import-report.json in the workspace folder.` });
+    } catch (e) { dialog.showErrorBox("Import failed", String(e && e.stack || e)); }
+  },
+  /** The two global hotkeys (Electron accelerators; "" = off) with their defaults. */
+  hotkeys() { const c = readConfig(); return { idea: c.captureHotkey === undefined ? HOTKEY_DEFAULTS.idea : c.captureHotkey, todo: c.todoHotkey === undefined ? HOTKEY_DEFAULTS.todo : c.todoHotkey, defaults: HOTKEY_DEFAULTS }; },
+  setHotkeys(patch) {
+    const c = readConfig(); if ("idea" in patch) c.captureHotkey = patch.idea; if ("todo" in patch) c.todoHotkey = patch.todo; writeConfig(c);
+    const failed = registerHotkeys(); return { ...workspaceHost.hotkeys(), failed };
+  },
   forget(dir) { const c = readConfig(); c.recentWorkspaces = WSM.forgetRecent(c.recentWorkspaces, dir); writeConfig(c); buildMenu(); },
   renamed(dir, name) { const c = readConfig(); c.recentWorkspaces = WSM.renameRecent(c.recentWorkspaces, dir, name); writeConfig(c); buildMenu(); },
 };
@@ -113,12 +127,15 @@ function openCapture(mode = "idea") {
   win.on("closed", () => { if (todo) todoWin = null; else captureWin = null; });
   win.loadURL(url.replace("/?", "/capture.html?") + (todo ? "&mode=todo" : ""));
 }
+const HOTKEY_DEFAULTS = { idea: "CommandOrControl+Alt+I", todo: "CommandOrControl+Alt+Shift+T" };
+/** Registers the global hotkeys; returns the names of the ones that could not be registered (taken by another app / invalid). */
 function registerHotkeys() {
-  globalShortcut.unregisterAll();
+  const failed = []; globalShortcut.unregisterAll();
   const cfg = readConfig(); const key = cfg.captureHotkey === undefined ? "CommandOrControl+Alt+I" : cfg.captureHotkey;
-  if (key) try { if (!globalShortcut.register(key, () => openCapture("idea"))) console.warn("Quick-idea hotkey already taken:", key); } catch (e) { console.warn("Invalid quick-idea hotkey:", key, e.message); }
+  if (key) try { if (!globalShortcut.register(key, () => openCapture("idea"))) { console.warn("Quick-idea hotkey already taken:", key); failed.push("idea"); } } catch (e) { console.warn("Invalid quick-idea hotkey:", key, e.message); failed.push("idea"); }
   const tkey = cfg.todoHotkey === undefined ? "CommandOrControl+Alt+Shift+T" : cfg.todoHotkey;
-  if (tkey) { try { if (!globalShortcut.register(tkey, () => openCapture("todo"))) console.warn("Quick-to-do hotkey already taken:", tkey); } catch (e) { console.warn("Invalid quick-to-do hotkey:", tkey, e.message); } }
+  if (tkey) { try { if (!globalShortcut.register(tkey, () => openCapture("todo"))) { console.warn("Quick-to-do hotkey already taken:", tkey); failed.push("todo"); } } catch (e) { console.warn("Invalid quick-to-do hotkey:", tkey, e.message); failed.push("todo"); } }
+  return failed;
 }
 
 /** astratera-lore://open/<workspace>/<pageId>?section=<role>&focus=0 – used by Kurator. focus=0 never steals focus. */
@@ -149,13 +166,7 @@ function buildMenu() {
         { label: "Rename workspace…", click: () => askRenderer("window.codexApp.renameWorkspace && window.codexApp.renameWorkspace()") },
         { label: "Show workspace folder", click: () => { const d = currentDir(); if (d) shell.openPath(d); } },
       ] },
-      { label: "Import Notion export (folder)…", click: async () => {
-        const src = await dialog.showOpenDialog({ properties: ["openDirectory"], title: "Select the extracted Notion export (HTML & CSV)" }); if (src.canceled) return;
-        const dst = await dialog.showOpenDialog({ properties: ["openDirectory", "createDirectory"], title: "Choose an empty folder for the new workspace" }); if (dst.canceled) return;
-        try { const { importNotion } = require("../src/importer/notion"); const report = await importNotion({ srcDir: src.filePaths[0], workspaceDir: dst.filePaths[0] }); await startServer(dst.filePaths[0]); windows.forEach((w) => w.loadURL(url));
-          dialog.showMessageBox({ message: `Imported ${report.pages} pages`, detail: `${report.unsupported && Object.keys(report.unsupported).length ? "Unsupported blocks: " + JSON.stringify(report.unsupported) : "No unsupported blocks."}\nSee import-report.json in the workspace folder.` });
-        } catch (e) { dialog.showErrorBox("Import failed", String(e && e.stack || e)); }
-      } },
+      { label: "Import Notion export (folder)…", click: () => workspaceHost.importNotion() },
       { label: "Quick idea…", accelerator: "CmdOrCtrl+Alt+I", registerAccelerator: false, click: () => openCapture() },
       { label: "Quick to-do…", accelerator: "CmdOrCtrl+Alt+Shift+T", registerAccelerator: false, click: () => openCapture("todo") },
       { type: "separator" }, { role: "quit" },

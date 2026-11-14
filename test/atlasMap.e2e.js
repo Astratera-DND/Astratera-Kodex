@@ -9,7 +9,7 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   await page.goto(`http://127.0.0.1:${port}/?token=t`); await page.waitForSelector(".cx-home");
   const mk = (pg) => page.evaluate(async (pg) => { pg = { id: crypto.randomUUID(), kind: "page", parentId: null, tags: [], props: [], relations: [], doc: { type: "doc", content: [{ type: "paragraph" }] }, placed: true, ...pg }; await fetch("/api/page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pg) }); return pg.id; }, pg);
   const get = (id) => page.evaluate(async (id) => (await fetch("/api/page/" + id)).json(), id);
-  const SOL = await mk({ title: "Sol", type: "system" }); const TERRA = await mk({ title: "Terra", type: "planet", placeParent: SOL }); const MARS = await mk({ title: "Mars", type: "planet", placeParent: SOL });
+  const SOL = await mk({ title: "Sol", type: "system" }); const TERRA = await mk({ title: "Aldoria", type: "planet", placeParent: SOL }); const MARS = await mk({ title: "Mars", type: "planet", placeParent: SOL });
   const KARTHY = await mk({ title: "Karthy", type: "city", placeParent: TERRA }); const DURA = await mk({ title: "Dura", type: "city", placeParent: TERRA });
   await page.evaluate(() => window.cx.reloadPages());
   const open = async (id) => { await page.evaluate((id) => window.codexApp.openPage(id ? "atlas:" + id : "atlas"), id); await page.waitForSelector(".cx-atlas"); };
@@ -29,7 +29,7 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   // ---- move by dragging
   const c0 = await centre(TERRA); await page.mouse.move(c0.x, c0.y); await page.mouse.down(); await page.mouse.move(c0.x + 40, c0.y + 10, { steps: 4 }); await page.mouse.move(c0.x + 150, c0.y + 40, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(600);
   const t2 = await get(TERRA); check("dragging a planet moves it (saved)", t2.map.x > t.map.x + 0.03, JSON.stringify([t.map, t2.map]));
-  check("clicking selects it and the panel shows it", (await page.textContent(".cx-am-panel")).includes("Terra") && (await page.textContent(".cx-am-panel")).includes("Distance to"), (await page.textContent(".cx-am-panel")).slice(0, 200));
+  check("clicking selects it and the panel shows it", (await page.textContent(".cx-am-panel")).includes("Aldoria") && (await page.textContent(".cx-am-panel")).includes("Distance to"), (await page.textContent(".cx-am-panel")).slice(0, 200));
 
   // ---- scale → distances
   check("without a scale the distance is a percentage", /% of the width/.test(await page.textContent(".cx-am-panel")), (await page.textContent(".cx-am-panel")).slice(0, 400));
@@ -49,15 +49,15 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   await page.mouse.move(hx, hy); await page.mouse.down(); await page.mouse.move(hx - 60, hy - 60, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(500);
   const t3 = await get(TERRA); check("dragging the corner square resizes", t3.map.s < 0.3 && t3.map.s > 0.02, JSON.stringify(t3.map));
 
-  // ---- nesting: zoom in until Terra shows its cities
+  // ---- nesting: zoom in until Aldoria shows its cities
   await page.click('[data-nav="atlas"]').catch(() => {}); await open(SOL); await page.waitForSelector(".cx-am-svg");
-  // cities are not on Terra's canvas yet → place them from Terra's own map
-  await open(TERRA); await page.waitForSelector(".cx-am-svg"); check("Terra's own map lists its cities as not placed", (await page.$$(".cx-am-chip")).length === 2, (await page.$$(".cx-am-chip")).length + "");
+  // cities are not on Aldoria's canvas yet → place them from Aldoria's own map
+  await open(TERRA); await page.waitForSelector(".cx-am-svg"); check("Aldoria's own map lists its cities as not placed", (await page.$$(".cx-am-chip")).length === 2, (await page.$$(".cx-am-chip")).length + "");
   await page.click("[data-arrange]"); await page.waitForTimeout(600);
-  check("both cities are on Terra's map as pins", (await page.$$(".cx-am-node.is-pin")).length === 2, (await page.$$(".cx-am-node.is-pin")).length + "");
+  check("both cities are on Aldoria's map as pins", (await page.$$(".cx-am-node.is-pin")).length === 2, (await page.$$(".cx-am-node.is-pin")).length + "");
   await page.fill('.cx-am-panel [data-sp="size"]', "12742"); await page.fill('.cx-am-panel [data-sp="unit"]', "km"); await page.press('.cx-am-panel [data-sp="unit"]', "Tab"); await page.waitForTimeout(500);
   await page.click(`.cx-am-node[data-id="${KARTHY}"]`, { force: true }); await page.waitForTimeout(200);
-  await page.waitForFunction(() => /km/.test((document.querySelector(".cx-am-dist") || {}).textContent || ""), null, { timeout: 5000 }).catch(() => {}); const d2 = await page.textContent(".cx-am-dist"); check("distance between cities in km on Terra's map", /km/.test(d2) && /Dura/.test(d2), d2);
+  await page.waitForFunction(() => /km/.test((document.querySelector(".cx-am-dist") || {}).textContent || ""), null, { timeout: 5000 }).catch(() => {}); const d2 = await page.textContent(".cx-am-dist"); check("distance between cities in km on Aldoria's map", /km/.test(d2) && /Dura/.test(d2), d2);
   // cross-canvas distance: Karthy → Mars, measured in the system's canvas (AU)
   const kd = await page.evaluate(() => { const AM = null; return null; }); void kd;
   await open(SOL); await page.waitForSelector(".cx-am-svg");
@@ -66,7 +66,7 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   for (let i = 0; i < 5; i++) { await page.mouse.move(tc.x, tc.y); await page.mouse.wheel(0, -300); await page.waitForTimeout(120); }
   await page.waitForSelector(`.cx-am-node[data-id="${KARTHY}"]`, { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(300);
   const names = await page.$$eval(".cx-am-node", (n) => n.map((x) => x.dataset.id));
-  check("zoomed in on Terra, its cities appear inside it", names.includes(KARTHY) && names.includes(DURA) && names.length > 2, names.length + " vs " + before);
+  check("zoomed in on Aldoria, its cities appear inside it", names.includes(KARTHY) && names.includes(DURA) && names.length > 2, names.length + " vs " + before);
   await page.keyboard.press("f"); await page.waitForTimeout(300);
 
   // ---- ruler

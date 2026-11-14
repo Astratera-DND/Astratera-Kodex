@@ -1,7 +1,7 @@
 /**
  * The pinned to-do note: one list (or one group of a list) pinned to the top bar – for notes while the session runs.
  * Folded it is a small chip (name, open count, the newest item); a click (or Alt+P) unfolds the whole content with an add box,
- * Esc (or a click elsewhere) folds it again. Items can be ticked, edited in place and raised / lowered. Only one thing is pinned at a time;
+ * Esc, Alt+P or a click on the chip folds it again (a click elsewhere leaves it open, so you can work on a page next to it). Items can be ticked, edited in place and raised / lowered. Only one thing is pinned at a time;
  * the pin is kept in the browser (localStorage "cx.todo.pin").
  */
 import { cx, esc } from "../cx.js";
@@ -19,7 +19,7 @@ const lsSet = (v) => { try { if (v) localStorage.setItem(KEY, JSON.stringify(v))
 export function pinView(t, pin) {
   if (!pin) return null;
   const inbox = pin.list === TD.INBOX; const list = inbox ? null : TD.listById(t, pin.list); if (!inbox && (!list || list.archived)) return null;
-  const itemsOf = (gid) => TD.arrange(t.items.filter((i) => i.list === pin.list && (i.group || null) === (gid || null)).sort(TD.byOrder));
+  const itemsOf = (gid) => TD.arrange([...t.items.filter((i) => i.list === pin.list && (i.group || null) === (gid || null)).sort(TD.byOrder), ...TD.linkedAt(t, pin.list, gid || null).sort(TD.byOrder).map((i) => ({ ...i, level: 0, linked: true }))]);
   const sections = []; let name;
   if (inbox) { name = "Inbox"; sections.push({ gid: null, label: "", depth: 0, items: itemsOf(null) }); }
   else if (!pin.group) {
@@ -60,7 +60,7 @@ export function mountTodoPin({ before = null } = {}) {
     const many = v.sections.length > 1;
     listEl.innerHTML = v.sections.map((s) => {
       const items = s.items.filter((i) => showDone || !(TD.isTask(i) && i.done)); if (!items.length && !(many && s.label)) return "";
-      return `<div class="cx-pin-sec" style="--d:${s.depth}">${s.label ? `<div class="cx-pin-sech">${esc(s.label)}</div>` : ""}${items.map((i) => `<div class="cx-pin-row is-${i.type}${i.done ? " is-done" : ""}" data-id="${esc(i.id)}" style="--lv:${i.level}">${TD.isTask(i) ? `<button type="button" class="cx-td-chk${i.type === "decision" ? " is-dec" : ""}${i.done ? " is-done" : ""}" data-act="chk">${i.done ? "✓" : i.type === "decision" ? "?" : ""}</button>` : `<span class="cx-td-nochk"></span>`}<span class="cx-pin-text${i.doc ? " cx-td-rich" : ""}" data-act="edit">${textOf(i)}</span>${prioChip(i)}<span class="cx-pin-acts">${TD.isTask(i) && !i.done ? `<button type="button" data-act="up" title="Raise">▲</button><button type="button" data-act="down" title="Lower">▼</button>` : ""}</span></div>`).join("")}</div>`;
+      return `<div class="cx-pin-sec" style="--d:${s.depth}">${s.label ? `<div class="cx-pin-sech">${esc(s.label)}</div>` : ""}${items.map((i) => `<div class="cx-pin-row is-${i.type}${i.done ? " is-done" : ""}" data-id="${esc(i.id)}" style="--lv:${i.level}">${TD.isTask(i) ? `<button type="button" class="cx-td-chk${i.type === "decision" ? " is-dec" : ""}${i.done ? " is-done" : ""}" data-act="chk">${i.done ? "✓" : i.type === "decision" ? "?" : ""}</button>` : `<span class="cx-td-nochk"></span>`}<span class="cx-pin-text${i.doc ? " cx-td-rich" : ""}" data-act="edit">${textOf(i)}</span>${i.linked ? `<span class="cx-td-from" title="Linked from another list">↗</span>` : ""}${prioChip(i)}<span class="cx-pin-acts">${TD.isTask(i) && !i.done ? `<button type="button" data-act="up" title="Raise">▲</button><button type="button" data-act="down" title="Lower">▼</button>` : ""}</span></div>`).join("")}</div>`;
     }).join("") || `<div class="cx-dim cx-pin-empty">Nothing here yet – write the first note below.</div>`;
     if (doneN) listEl.insertAdjacentHTML("beforeend", `<button type="button" class="cx-link cx-pin-done" data-act="showdone">${showDone ? "Hide" : "Show"} ${doneN} done</button>`);
     const opts = v.sections.map((s) => ({ key: s.gid || "", label: s.label || v.name })); if (!opts.some((o) => o.key === (destKey || ""))) destKey = (pin.group || "");
@@ -128,11 +128,10 @@ export function mountTodoPin({ before = null } = {}) {
     if (!view()) { cx.toast("Nothing is pinned yet – use ⋯ on a list or group › Pin to the top bar"); return; }
     open = true; panel.hidden = false; mountAdd(); drawChip(); drawList(); positionPanel();
     listEl.scrollTop = listEl.scrollHeight; if (focusAdd) m.focus();
-    setTimeout(() => { if (open) { document.addEventListener("mousedown", away, true); document.addEventListener("keydown", onKey, true); } }, 0);
+    setTimeout(() => { if (open) document.addEventListener("keydown", onKey, true); }, 0);
   }
-  function fold() { if (!open) return; if (editing) { editing.kill(); editing = null; } open = false; panel.hidden = true; if (m) { m.destroy(); m = null; } document.removeEventListener("mousedown", away, true); document.removeEventListener("keydown", onKey, true); drawChip(); }
+  function fold() { if (!open) return; if (editing) { editing.kill(); editing = null; } open = false; panel.hidden = true; if (m) { m.destroy(); m = null; } document.removeEventListener("keydown", onKey, true); drawChip(); }
   const toggle = () => (open ? fold() : unfold());
-  const away = (e) => { if (panel.contains(e.target) || chip.contains(e.target) || e.target.closest && e.target.closest(".cx-menu, .cx-modal-wrap, .cx-search-wrap")) return; fold(); };
   const onKey = (e) => { if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".cx-modal-wrap, .cx-menu[style*='block']")) { e.preventDefault(); fold(); } };
   const positionPanel = () => { const r = chip.getBoundingClientRect(); const w = Math.min(470, window.innerWidth - 16); panel.style.width = w + "px"; panel.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + "px"; panel.style.top = Math.round(r.bottom + 6) + "px"; };
   window.addEventListener("resize", () => { if (open) positionPanel(); });

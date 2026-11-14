@@ -1,8 +1,13 @@
 /**
- * Stat block presets (D&D 2024 / 5.5e layout and rules of thumb). Each preset is built from a short definition: hit points come from the hit dice and
+ * Stat block presets (5e rules, 2024 layout). Each preset is built from a short definition: hit points come from the hit dice and
  * Constitution, attack lines from `attackEntry` (ability modifier + proficiency bonus of the CR), the passive Perception from Wisdom / the Perception skill.
- * The numbers follow the 2024 Monster Manual closely where there is a counterpart (Guard, Bandit, Wolf, Ogre …); the sci-fi group is original, balanced
- * with the same CR table. Pure data, CommonJS.
+ *
+ * LICENCE – read before adding a preset. Every preset has a `source`:
+ *   "srd"      Humanoids, Beasts, Monsters, Undead: creatures that appear in the System Reference Document 5.2 / 5.1 by Wizards of the Coast LLC,
+ *              licensed CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/legalcode). The attribution lives in THIRD-PARTY-LICENSES.md, the
+ *              README and the preset picker (`ATTRIBUTION`). Only creatures that are in the SRD may be in these groups – NOT the Monster Manual.
+ *   "original" the Sci-fi group is written for Kodex (balanced with the same CR table) and is MIT like the rest of the code.
+ * Pure data, CommonJS.
  */
 const SB = require("./statblock");
 
@@ -22,7 +27,7 @@ function build(id, group, d) {
   const toEntry = (x) => (x.atk ? withExtra(SB.attackEntry({ abilities, cr: d.cr }, x.atk), x.atk.extra) : { name: x.n, text: x.t });
   base.traits = (d.traits || []).map(toEntry); base.actions = (d.actions || []).map(toEntry); base.bonusActions = (d.bonus || []).map(toEntry); base.reactions = (d.react || []).map(toEntry);
   base.legendary = []; base.note = d.note || "";
-  return { id, group, data: SB.normalize(base) };
+  return { id, group, source: group === "Sci-fi" ? "original" : "srd", data: SB.normalize(base) };
 }
 const withExtra = (entry, extra) => (extra ? { name: entry.name, text: entry.text + " " + extra } : entry);
 
@@ -142,4 +147,8 @@ const presetData = (id) => { const p = preset(id); return p ? JSON.parse(JSON.st
 /** One line for a list: "Medium Humanoid (Any) · CR 1/8". */
 const blurb = (p) => SB.subtitle(p.data).replace(/,\s*[^,]*$/, "") + " · CR " + p.data.cr;
 
-module.exports = { PRESETS, GROUPS, preset, presetData, blurb };
+/** The attribution CC-BY 4.0 asks for (SRD 5.2 wording; the 5.1 creatures are covered by the same licence). */
+const ATTRIBUTION = "Humanoid, beast, monster and undead presets include material from the System Reference Document 5.2 (“SRD 5.2”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd, licensed under the Creative Commons Attribution 4.0 International License (https://creativecommons.org/licenses/by/4.0/legalcode). Sci-fi presets are original.";
+const SRD_NAMES = PRESETS.filter((p) => p.source === "srd").map((p) => p.data.name);
+
+module.exports = { PRESETS, GROUPS, preset, presetData, blurb, ATTRIBUTION, SRD_NAMES };

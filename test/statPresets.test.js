@@ -17,9 +17,14 @@ for (const { id, group, data: d } of P.PRESETS) {
   ok(SB.toKurator(d) && SB.statBlockText(d).includes(d.name), id + " exports");
   ok(P.blurb(P.preset(id)).includes("CR " + d.cr), id + " blurb");
 }
-const g = P.preset("guard").data; ok(g.ac === 16 && g.hp === 11 && g.cr === "1/8", "Guard matches the 2024 Monster Manual");
+const g = P.preset("guard").data; ok(g.ac === 16 && g.hp === 11 && g.cr === "1/8", "Guard has the SRD numbers");
 const w = P.preset("wolf").data; ok(w.speed === "40 ft." && w.actions[0].text.includes("Prone"), "Wolf bite knocks prone");
 ok(P.presetData("ogre") !== P.presetData("ogre"), "copies are independent");
 ok(P.preset("nope") === null && P.presetData("nope") === null, "unknown id");
 const dagger = P.preset("bandit-captain").data.actions.find((a) => a.name === "Dagger"); ok(/^Melee or Ranged Attack Roll: \+5, reach 5 ft\. or range 20\/60 ft\./.test(dagger.text), "thrown weapons read 'Melee or Ranged': " + dagger.text);
 console.log(n + " stat preset checks passed");
+
+// licence: every preset says where it comes from; only the sci-fi group is original, and the SRD attribution text exists
+ok(P.PRESETS.every((p) => (p.group === "Sci-fi") === (p.source === "original")), "sources: Sci-fi = original, the rest = srd");
+ok(/System Reference Document 5\.2/.test(P.ATTRIBUTION) && /creativecommons\.org\/licenses\/by\/4\.0/.test(P.ATTRIBUTION), "the attribution text is there");
+ok(P.SRD_NAMES.length === 27 || P.SRD_NAMES.length > 20, "SRD presets are listed");

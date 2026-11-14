@@ -13,7 +13,7 @@ import { pickIcon } from "./iconPicker.js";
 import { Popup } from "../editor/menus.js";
 import { mountMiniEditor } from "./idea-editor.js";
 import { docHtml, textLine, itemDoc, withMention, trimDoc, fromDoc, interpretText } from "./todoRich.js";
-import { colorVar, dueText, dueMenu, openNewList, openTemplates, openCalendar } from "./todoDialogs.js";
+import { colorVar, dueText, dueMenu, openNewList, openTemplates, openCalendar, pickPlace } from "./todoDialogs.js";
 
 const lsGet = (k, d = null) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
@@ -48,14 +48,14 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
   const go = (s) => { lsSet("cx.todo.sel", s); cx.openPage("todo:" + s); };
 
   // ------------------------------------------------------------------ rail
-  const railRow = (s, ico, name, n, extra = "", k = "gray", dim = false) => `<div class="cx-td-rl${sel === s ? " is-sel" : ""}${dim ? " is-dim" : ""}" data-sel="${esc(s)}" style="--k:${colorVar(k)}"><span class="cx-td-rico">${ico}</span><span class="cx-td-rname">${esc(name)}</span>${extra}${n ? `<span class="cx-td-rn">${n}</span>` : ""}</div>`;
+  const railRow = (s, ico, name, n, extra = "", k = "gray", dim = false) => `<div class="cx-td-rl${sel === s ? " is-sel" : ""}${dim ? " is-dim" : ""}" data-sel="${esc(s)}" style="--k:${colorVar(k)}"><span class="cx-td-rico">${ico}</span><span class="cx-td-rtxt"><span class="cx-td-rname">${esc(name)}</span>${extra}</span>${n ? `<span class="cx-td-rn">${n}</span>` : ""}</div>`;
   function drawRail() {
     const t = T(); const inbox = TD.stats(t, TD.INBOX).open; const act = activeLists(); const arch = t.lists.filter((l) => l.archived).sort((a, b) => String(b.archivedAt).localeCompare(String(a.archivedAt)));
     const kindsOpen = act.reduce((n, l) => n + TD.stats(t, l.id).open, 0) + inbox; const pg = pageTasks ? pageTasks.reduce((n, p) => n + p.tasks.filter((x) => !x.checked).length, 0) : 0;
     rail.innerHTML = `<div class="cx-td-railhead"><b>To-do</b><button type="button" class="cx-iconbtn" data-cal title="Calendar & session dates">📅</button><button type="button" class="cx-iconbtn" data-tpl title="Templates & work kinds">🧩</button></div>
       ${railRow("inbox", "📥", "Inbox", inbox)}${railRow("kinds", "🎨", "By kind", kindsOpen)}${pageTasks === null || pg ? railRow("pages", "☑️", "Checkboxes in pages", pg) : ""}
       <div class="cx-td-railsec"><span>Lists</span><button type="button" class="cx-btn cx-btn-ghost" data-new>＋ New</button></div>
-      ${act.map((l) => { const st = TD.stats(t, l.id); const d = TD.dueOf(t, l); const n = d.date ? TD.daysBetween(today(), d.date) : null; return railRow(l.id, esc(l.icon), l.name, st.open, `<span class="cx-td-rdue">${d.date ? (d.session ? esc(d.session.title) + " · " : "") + esc(TD.inDays(n)) : ""}</span>`, l.color); }).join("") || `<div class="cx-dim cx-td-railempty">No list yet.</div>`}
+      ${act.map((l) => { const st = TD.stats(t, l.id, true); const d = TD.dueOf(t, l); const n = d.date ? TD.daysBetween(today(), d.date) : null; return railRow(l.id, esc(l.icon), l.name, st.open, `<span class="cx-td-rdue">${d.date ? (d.session ? esc(d.session.title) + " · " : "") + esc(TD.inDays(n)) : ""}</span>`, l.color); }).join("") || `<div class="cx-dim cx-td-railempty">No list yet.</div>`}
       ${arch.length ? `<div class="cx-td-railsec is-click" data-archtoggle><span>${archiveOpen ? "▾" : "▸"} Archive (${arch.length})</span></div>` : ""}${archiveOpen ? arch.map((l) => railRow(l.id, esc(l.icon), l.name, 0, "", l.color, true)).join("") : ""}`;
   }
 
@@ -66,13 +66,16 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
   function rowHtml(it, { showList = false } = {}) {
     const task = TD.isTask(it); const l = TD.listById(T(), it.list); const lc = showList ? `<span class="cx-td-lchip" data-openlist="${esc(it.list)}" style="--k:${colorVar(l ? l.color : "gray")}">${esc(l ? l.icon + " " + l.name : "📥 Inbox")}</span>` : "";
     const chk = task ? `<button type="button" class="cx-td-chk${it.type === "decision" ? " is-dec" : ""}${it.done ? " is-done" : ""}" data-act="chk" title="${it.done ? "Not done" : "Done"} (Ctrl+Enter)">${it.done ? "✓" : it.type === "decision" ? "?" : ""}</button>` : `<span class="cx-td-nochk"></span>`;
-    return `<div class="cx-td-row is-${it.type}${it.done ? " is-done" : ""}${it.now ? " is-now" : ""}${it.later ? " is-later" : ""}" data-id="${esc(it.id)}" style="--lv:${it.level}"><span class="cx-td-grip" draggable="true" title="Drag to move">⋮⋮</span>${chk}${itemTextSpan(it)}${lc}${prioChip(it)}${effortChip(it)}${it.later ? `<span class="cx-td-eff">later</span>` : ""}<span class="cx-td-acts">${task && !it.done ? `<button type="button" data-act="pup" title="Raise priority (Alt+↑ while editing)">▲</button><button type="button" data-act="pdown" title="Lower priority (Alt+↓ while editing)">▼</button><button type="button" data-act="now" class="${it.now ? "is-on" : ""}" title="Focus on this now">★</button>` : ""}<button type="button" data-act="menu" title="More">⋯</button></span></div>`;
+    const ref = it._ref; const rl = ref ? TD.listById(T(), it.list) : null;
+    const from = ref ? `<button type="button" class="cx-td-from" data-openref="${esc(it.id)}" title="This is the same to-do as in “${esc(rl ? rl.name : "Inbox")}” – ticking it there or here is one and the same. Click to go to the original." style="--k:${colorVar(rl ? rl.color : "gray")}">↗ ${esc(rl ? rl.name : "Inbox")}</button>` : "";
+    return `<div class="cx-td-row is-${it.type}${it.done ? " is-done" : ""}${it.now ? " is-now" : ""}${it.later ? " is-later" : ""}${ref ? " is-ref" : ""}" data-id="${esc(it.id)}"${ref ? ` data-ref="${esc(ref.list)}|${esc(ref.group || "")}"` : ""} style="--lv:${it.level}">${ref ? `<span class="cx-td-grip is-off">↗</span>` : `<span class="cx-td-grip" draggable="true" title="Drag to move (Ctrl+drag onto a list or group = also show it there)">⋮⋮</span>`}${chk}${itemTextSpan(it)}${lc}${from}${prioChip(it)}${effortChip(it)}${it.later ? `<span class="cx-td-eff">later</span>` : ""}<span class="cx-td-acts">${task && !it.done ? `<button type="button" data-act="pup" title="Raise priority (Alt+↑ while editing)">▲</button><button type="button" data-act="pdown" title="Lower priority (Alt+↓ while editing)">▼</button><button type="button" data-act="now" class="${it.now ? "is-on" : ""}" title="Focus on this now">★</button>` : ""}<button type="button" data-act="menu" title="More">⋯</button></span></div>`;
   }
   const addRow = (list, group, label = "Add a to-do… (paste a whole list)") => `<div class="cx-td-addrow" data-cont="${esc(list)}|${esc(group || "")}"><span class="cx-td-plus">＋</span><input class="cx-td-addin" data-addin placeholder="${esc(label)}" spellcheck="true"></div>`;
 
   /** One container (list root or a group): its items, "later" and "done" folded away, "show more". */
   function containerHtml(list, group) {
-    const t = T(); const all = t.items.filter((i) => i.list === list.id && (i.group || null) === (group ? group.id : null)).sort(TD.byOrder); const key = list.id + "|" + (group ? group.id : "");
+    const t = T(); const gid = group ? group.id : null; const linked = TD.linkedAt(t, list.id, gid).sort(TD.byOrder).map((i) => ({ ...i, level: 0, _ref: { list: list.id, group: gid } }));
+    const all = [...t.items.filter((i) => i.list === list.id && (i.group || null) === gid).sort(TD.byOrder), ...linked]; const key = list.id + "|" + (group ? group.id : "");
     let open = all.filter((i) => !TD.isTask(i) || (!i.done && !i.later)); const later = all.filter((i) => TD.isTask(i) && !i.done && i.later); const done = all.filter((i) => TD.isTask(i) && i.done);
     if (quick) open = open.filter((i) => !TD.isTask(i) || i.effort === "s");
     if (focus) open = open.filter((i) => TD.isTask(i) && i.now);
@@ -86,17 +89,17 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
   }
 
   function groupHtml(list, g, depth = 0) {
-    const t = T(); const k = TD.kindById(t, g.kind); const col = TD.groupColor(t, list, g); const items = t.items.filter((i) => i.list === list.id && i.group === g.id && TD.isTask(i)); const open = items.filter((i) => !i.done).length; const isC = collapsed.has(g.id);
+    const t = T(); const k = TD.kindById(t, g.kind); const col = TD.groupColor(t, list, g); const items = [...t.items.filter((i) => i.list === list.id && i.group === g.id), ...TD.linkedAt(t, list.id, g.id)].filter(TD.isTask); const open = items.filter((i) => !i.done).length; const isC = collapsed.has(g.id);
     const kids = list.groups.filter((c) => c.parent === g.id).sort(TD.byOrder);
-    if (focus && !items.some((i) => i.now && !i.done) && !TD.descendants(list, g.id).some((id) => t.items.some((i) => i.list === list.id && i.group === id && i.now && !i.done && TD.isTask(i)))) return "";
+    if (focus && !items.some((i) => i.now && !i.done) && !TD.descendants(list, g.id).some((id) => [...t.items.filter((i) => i.list === list.id && i.group === id), ...TD.linkedAt(t, list.id, id)].some((i) => i.now && !i.done && TD.isTask(i)))) return "";
     return `<div class="cx-td-group" data-g="${esc(g.id)}" style="--k:${colorVar(col)};--d:${depth}"><div class="cx-td-gh" data-gh="${esc(g.id)}" draggable="true" title="Drag to move the group with everything inside"><span class="cx-td-caret" data-act="gcollapse">${isC ? "▸" : "▾"}</span><span class="cx-td-gico">${esc(k ? k.icon : "•")}</span><b class="cx-td-gname">${esc(g.name)}</b>${k ? `<span class="cx-td-gkind">${esc(k.name)}</span>` : ""}<span class="cx-td-gn">${open ? open + " open" : items.length ? "all done" : ""}</span><span class="cx-td-gacts"><button type="button" data-act="gadd" title="Add a sub-group">＋</button><button type="button" data-act="gmenu" title="Group menu">⋯</button></span></div>${isC ? "" : `<div class="cx-td-gb">${containerHtml(list, g)}${kids.map((c) => groupHtml(list, c, depth + 1)).join("")}</div>`}</div>`;
   }
 
   // ------------------------------------------------------------------ main views
   function listHtml(list) {
-    const t = T(); const st = TD.stats(t, list.id); const pct = st.total ? Math.round((st.done / st.total) * 100) : 0; const tpl = t.templates.find((x) => x.id === list.templateId); const due = dueText(list);
+    const t = T(); const st = TD.stats(t, list.id, true); const pct = st.total ? Math.round((st.done / st.total) * 100) : 0; const tpl = t.templates.find((x) => x.id === list.templateId); const due = dueText(list);
     const roots = list.groups.filter((g) => !g.parent).sort(TD.byOrder);
-    const noneNow = focus && !t.items.some((i) => i.list === list.id && TD.isTask(i) && !i.done && i.now);
+    const noneNow = focus && !TD.itemsIn(t, list.id).some((i) => TD.isTask(i) && !i.done && i.now);
     return `<div class="cx-td-list" style="--k:${colorVar(list.color)}">
       <div class="cx-td-lh"><span class="cx-td-licon" data-act="licon" title="Change icon & colour">${esc(list.icon)}</span><div class="cx-td-ltitle"><h1 contenteditable="plaintext-only" spellcheck="false" data-title>${esc(list.name)}</h1><div class="cx-td-lsub">${tpl ? `<span class="cx-td-chip">${esc(tpl.icon)} ${esc(tpl.name)}</span>` : ""}<button type="button" class="cx-td-chip cx-td-due${due ? "" : " is-none"}" data-act="due">${due ? "📅 " + esc(due) : "📅 No due date"}</button><span class="cx-dim">${st.done} / ${st.total} done</span></div><div class="cx-td-bar"><i style="width:${pct}%"></i></div></div>
         <div class="cx-td-lbtns"><button type="button" class="cx-btn${focus ? " cx-btn-primary" : ""}" data-act="focus" title="Show only what you starred for now">🎯 Focus</button><button type="button" class="cx-btn${quick ? " cx-btn-primary" : ""}" data-act="quick" title="Only quick (5 min) things">⚡ Quick</button><button type="button" class="cx-btn${showDone ? " cx-btn-primary" : ""}" data-act="showdone" title="Show finished items">✓ Done</button><button type="button" class="cx-btn" data-act="lmenu">⋯</button></div></div>
@@ -165,7 +168,7 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
     const row = main.querySelector(`.cx-td-row[data-id="${CSS.escape(id)}"]`); const it = T().items.find((x) => x.id === id); if (!row || !it) return;
     const span = row.querySelector(".cx-td-text"); const host = document.createElement("div"); host.className = "cx-td-edit";
     span.replaceWith(host);
-    let finished = false; const ctx = { id };
+    let finished = false; const ctx = { id, ref: row.dataset.ref || null };
     const menuOpen = () => [...document.querySelectorAll(".cx-menu")].some((n) => n.isConnected && n.style.display !== "none" && !n.hidden && n.offsetParent !== null);
     const done = (opts = {}) => { if (finished) return; finished = true; const doc = mini.doc(); editing = null; mini.destroy(); commitItem(ctx, doc, opts); };
     const cancel = () => { if (finished) return; finished = true; editing = null; mini.destroy(); dirty = false; const cur = T().items.find((x) => x.id === id); if (cur && !cur.text && !cur.doc) cx.todoOps([{ op: "del", coll: "items", id }]); render(); };
@@ -249,13 +252,13 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
     const it = t.items.find((x) => x.id === ctx.id); if (!it) return after();
     const { text, doc, type } = fromDoc(rawDoc, it.type);
     if (!text && !doc) { const prev = o.remove ? prevRow(it.id) : null; cx.todoOps([{ op: "del", coll: "items", id: it.id }]); if (prev) pendingEdit = { id: prev }; return after(); }
-    const patch = { id: it.id, text, doc: doc || null, type }; if (o.indent) patch.level = Math.max(0, Math.min(3, it.level + o.indent));
+    const patch = { id: it.id, text, doc: doc || null, type }; if (o.indent && !ctx.ref) patch.level = Math.max(0, Math.min(3, it.level + o.indent));
     if (o.toggle && TD.isTask(it)) patch.done = !it.done;
     if (o.prio && TD.isTask(it)) { const v = o.abs ? o.prio : Math.max(-TD.PRIO_MAX, Math.min(TD.PRIO_MAX, (it.prio || 0) + o.prio)); if (v !== (it.prio || 0)) { patch.prio = v; flashId = it.id; } }
     const changed = text !== it.text || type !== it.type || JSON.stringify(doc || null) !== JSON.stringify(it.doc || null) || patch.level !== undefined || patch.done !== undefined || patch.prio !== undefined;
     if (changed) put("items", patch); else restoreRow(it.id);
     if (o.stay) pendingEdit = { id: it.id };
-    else if (o.next) { const sib = siblings(it); const i = sib.findIndex((x) => x.id === it.id); const nx = sib[i + 1]; const nid = TD.newId("i"); put("items", { id: nid, list: it.list, group: it.group, text: "", type: "task", level: it.type === "head" ? 0 : it.level, order: TD.orderBetween(it.order, nx ? nx.order : null) }); pendingEdit = { id: nid }; }
+    else if (o.next && !ctx.ref) { const sib = siblings(it); const i = sib.findIndex((x) => x.id === it.id); const nx = sib[i + 1]; const nid = TD.newId("i"); put("items", { id: nid, list: it.list, group: it.group, text: "", type: "task", level: it.type === "head" ? 0 : it.level, order: TD.orderBetween(it.order, nx ? nx.order : null) }); pendingEdit = { id: nid }; }
     else if (o.move) { const rows = [...main.querySelectorAll(".cx-td-row[data-id]")].map((r) => r.dataset.id); const j = rows.indexOf(it.id) + o.move; if (rows[j]) pendingEdit = { id: rows[j], caret: o.move < 0 ? "end" : "start" }; }
     after();
   }
@@ -295,11 +298,12 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
   /** Show an item of any list: open the list, unfold what hides it (group, "show more", Later, Done, Focus / Quick filters), scroll to it and light it up. */
   function revealItem(id) {
     const it = T().items.find((x) => x.id === id); if (!it) return;
-    if (resolveSel() !== it.list) { cx.pendingReveal = id; return go(it.list); }
-    const list = TD.listById(T(), it.list); const key = it.list + "|" + (it.group || "");
+    const at = resolveSel() === it.list ? { list: it.list, group: it.group || null } : ((it.also || []).find((a) => a.list === resolveSel()) || null); // where it is shown right now: at home or as a link
+    if (!at) { cx.pendingReveal = id; return go(it.list); }
+    const list = TD.listById(T(), at.list); const key = at.list + "|" + (at.group || "");
     more.add(key); if (it.done) doneOpen.add(key); else if (it.later) laterOpen.add(key);
     if (focus && !it.now) { focus = false; lsSet("cx.todo.focus", "0"); } if (quick && it.effort !== "s") quick = false;
-    for (let g = list && it.group ? list.groups.find((x) => x.id === it.group) : null, n = 0; g && n < 9; n++) { collapsed.delete(g.id); g = g.parent ? list.groups.find((x) => x.id === g.parent) : null; }
+    for (let g = list && at.group ? list.groups.find((x) => x.id === at.group) : null, n = 0; g && n < 9; n++) { collapsed.delete(g.id); g = g.parent ? list.groups.find((x) => x.id === g.parent) : null; }
     lsSet("cx.todo.collapsed", JSON.stringify([...collapsed])); flashId = id; revealScroll = true; render();
   }
   /** Raise / lower an item one step (or straight to the end of the range with `to`); the row is lit up where it lands. */
@@ -307,12 +311,28 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
     const v = to != null ? to : Math.max(-TD.PRIO_MAX, Math.min(TD.PRIO_MAX, (it.prio || 0) + delta)); if (v === (it.prio || 0)) return;
     flashId = it.id; put("items", { id: it.id, prio: v });
   }
-  async function itemMenu(it, x, y) {
+  const placeName = (list, group) => { const l = TD.listById(T(), list); if (!l) return "?"; const g = group ? l.groups.find((x) => x.id === group) : null; return l.name + (g ? " › " + g.name : ""); };
+  /** Show an item in one more place (a list or group) – it stays ONE item: ticking it anywhere ticks it everywhere. */
+  function linkInto(it, list, group) {
+    if (!list || list === TD.INBOX) return cx.toast("The Inbox cannot hold links"); if (list === it.list && (group || null) === (it.group || null)) return cx.toast("It already lives there");
+    if ((it.also || []).some((a) => a.list === list && (a.group || null) === (group || null))) return cx.toast("Already shown there");
+    put("items", { id: it.id, also: [...(it.also || []), { list, group: group || null }] }); cx.toast("Also shown in " + placeName(list, group));
+  }
+  const unlink = (it, list, group) => put("items", { id: it.id, also: (it.also || []).filter((a) => !(a.list === list && (a.group || null) === (group || null))) });
+  async function itemMenu(it, x, y, ref = null) {
     const t = T(); const items = [{ head: "Item" }];
+    if (ref) { // a linked row: the item lives elsewhere
+      const [rl, rg] = ref.split("|"); items.push({ label: "Go to the original (" + placeName(it.list, it.group) + ")", fn: () => { cx.pendingReveal = it.id; go(it.list); } }, { label: "Remove this link (the to-do stays in " + placeName(it.list, it.group) + ")", fn: () => unlink(it, rl, rg || null) }, { head: "Edit" });
+    }
     for (const [k, l] of Object.entries(KIND_NAMES)) if (k !== it.type) items.push({ label: "Make it: " + l, fn: () => put("items", { id: it.id, type: k }) });
     items.push({ head: "Effort" }, ...["", "s", "m", "l"].filter((e) => e !== it.effort).map((e) => ({ label: e ? "Effort: " + TD.EFFORT_LABEL[e] : "No effort tag", fn: () => put("items", { id: it.id, effort: e }) })));
     if (TD.isTask(it) && !it.done) items.push({ label: it.later ? "Back to the active list" : "Later (hide for now)", fn: () => put("items", { id: it.id, later: !it.later, now: false }) });
-    items.push({ head: "Organise" }, { label: "Link a page…", fn: async () => { const id = await pickPage({ title: "Link which page?" }); if (id) put("items", it.doc ? { id: it.id, doc: withMention(it, id) } : { id: it.id, text: (it.text + " ⟦" + id + "⟧").trim() }); } }, { label: "Move to…", fn: () => moveDialog(it, x, y) }, { label: "Delete", fn: () => cx.todoOps([{ op: "del", coll: "items", id: it.id }]) });
+    items.push({ head: "Organise" }, { label: "Link a page…", fn: async () => { const id = await pickPage({ title: "Link which page?" }); if (id) put("items", it.doc ? { id: it.id, doc: withMention(it, id) } : { id: it.id, text: (it.text + " ⟦" + id + "⟧").trim() }); } }, ...(ref ? [] : [{ label: "Move to…", fn: () => moveDialog(it, x, y) }]));
+    if (!ref) {
+      items.push({ label: "Also show in another list…  (or Ctrl+drag)", fn: async () => { const d = await pickPlace({ title: "Also show “" + String(TD.toTyped(it.text, pageTitle)).slice(0, 40) + "” in …", skip: [it.list + "|" + (it.group || "")] }); if (d) linkInto(it, d.list, d.group); } });
+      for (const a of it.also || []) items.push({ label: "Stop showing it in " + placeName(a.list, a.group), fn: () => unlink(it, a.list, a.group) });
+      items.push({ label: "Delete", fn: () => cx.todoOps([{ op: "del", coll: "items", id: it.id }]) });
+    }
     popMenu(x, y, items);
   }
   function moveDialog(it, x, y) {
@@ -357,6 +377,7 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
     const db = e.target.closest("[data-delarch]"); if (db) { const l = TD.listById(T(), db.dataset.delarch); if (l && await confirmBox({ title: "Delete “" + l.name + "”?", body: "This cannot be undone.", ok: "Delete", danger: true })) cx.todoOps([{ op: "del", coll: "lists", id: l.id }]); return; }
     if (rl && !a) { go(rl.dataset.sel); return; }
     const ol = e.target.closest("[data-openlist]"); if (ol) return go(ol.dataset.openlist);
+    const orf = e.target.closest("[data-openref]"); if (orf) { const o = T().items.find((x) => x.id === orf.dataset.openref); if (o) { cx.pendingReveal = o.id; go(o.list); } return; }
     const lk = e.target.closest(".cx-td-link"); if (lk) { e.preventDefault(); if (cx.pages.has(lk.dataset.page)) cx.openPage(lk.dataset.page, { newTab: e.ctrlKey || e.metaKey }); return; }
     const op = e.target.closest("[data-openpage]"); if (op) { cx.openPage(op.dataset.openpage, { newTab: e.ctrlKey || e.metaKey }); return; }
     const mo = e.target.closest("[data-more]"); if (mo) { more.add(mo.dataset.more); return render(); }
@@ -368,7 +389,7 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
     if (act === "edit" && it) return startEdit(it.id);
     if (act === "now" && it) return put("items", { id: it.id, now: !it.now });
     if ((act === "pup" || act === "pdown") && it) return nudge(it, act === "pup" ? 1 : -1);
-    if (act === "menu" && it) return itemMenu(it, rect.left, rect.bottom + 4);
+    if (act === "menu" && it) return itemMenu(it, rect.left, rect.bottom + 4, a.closest(".cx-td-row").dataset.ref || null);
     if (act === "pgchk") { const row = a.closest("[data-pgkey]"), pg = a.closest("[data-pg]"); const p = pageTasks.find((x) => x.id === pg.dataset.pg); const tk = p && p.tasks.find((x) => x.key === row.dataset.pgkey); if (!tk) return; tk.checked = !tk.checked; render(); try { if (cx.beforeBulk) await cx.beforeBulk(); const r = await api.setPageTask(p.id, tk.key, tk.checked); if (!r.ok) throw new Error("changed"); } catch (err) { cx.toast("That page changed meanwhile – reloaded"); } await loadPageTasks(); return; }
     if (act === "kopt") { const k = a.dataset.k, v = a.dataset.v; return setKO({ [k]: k === "mode" ? v : v === "1" }); }
     if (act === "kreset") return setKO({ ...KO_DEF, skip: [] });
@@ -376,7 +397,7 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
     if (act === "showdone") { showDone = !showDone; lsSet("cx.todo.done", showDone ? "1" : "0"); return render(); }
     if (act === "focus") { focus = !focus; lsSet("cx.todo.focus", focus ? "1" : "0"); return render(); }
     if (act === "quick") { quick = !quick; return render(); }
-    if (act === "pick" && list) { const pool = T().items.filter((i) => i.list === list.id && TD.isTask(i) && !i.done && !i.later && !i.now && (!quick || i.effort === "s")); if (!pool.length) return cx.toast("Nothing left to pick"); const w = pool.map((i) => 2 ** (i.prio || 0)); let r = Math.random() * w.reduce((a, b) => a + b, 0), k = 0; while (k < pool.length - 1 && r >= w[k]) { r -= w[k]; k++; } const c = pool[k]; // higher priority = more likely
+    if (act === "pick" && list) { const pool = TD.itemsIn(T(), list.id).filter((i) => TD.isTask(i) && !i.done && !i.later && !i.now && (!quick || i.effort === "s")); if (!pool.length) return cx.toast("Nothing left to pick"); const w = pool.map((i) => 2 ** (i.prio || 0)); let r = Math.random() * w.reduce((a, b) => a + b, 0), k = 0; while (k < pool.length - 1 && r >= w[k]) { r -= w[k]; k++; } const c = pool[k]; // higher priority = more likely
     put("items", { id: c.id, now: true }); return cx.toast("★ " + TD.toTyped(c.text, pageTitle)); }
     if (act === "gcollapse") { const id = a.closest("[data-g]").dataset.g; collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id); lsSet("cx.todo.collapsed", JSON.stringify([...collapsed])); return render(); }
     if (act === "gmenu" && list) { const g = list.groups.find((q) => q.id === a.closest("[data-g]").dataset.g); return g && groupMenu(list, g, rect.left, rect.bottom + 4); }
@@ -399,11 +420,12 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
   // drag & drop: the grip of an item; targets: a row (before / after), a group (end), a list in the rail (its root)
   root.addEventListener("dragstart", (e) => {
     const gh = e.target.closest && e.target.closest(".cx-td-gh[data-gh]"); if (gh && !e.target.closest(".cx-td-grip")) { dragG = gh.dataset.gh; dragId = null; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "group:" + dragG); gh.parentElement.classList.add("is-gdrag"); return; }
-    const g = e.target.closest(".cx-td-grip"); const it = g && itemOf(g); if (!it) return; dragId = it.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", it.id); const row = g.closest(".cx-td-row"); row.classList.add("is-drag"); });
+    const g = e.target.closest(".cx-td-grip"); const it = g && itemOf(g); if (!it) return; dragId = it.id; e.dataTransfer.effectAllowed = "copyMove"; e.dataTransfer.setData("text/plain", it.id); const row = g.closest(".cx-td-row"); row.classList.add("is-drag"); });
   root.addEventListener("dragend", () => { dragId = null; dragG = null; root.querySelectorAll(".is-drag,.is-gdrag,.is-over,.is-over-b,.is-over-a,.is-over-in").forEach((n) => n.classList.remove("is-drag", "is-gdrag", "is-over", "is-over-b", "is-over-a", "is-over-in")); });
   /** Which part of a group header the pointer is on: upper quarter = before, lower quarter = after, the middle = inside. */
   const gZone = (gh, e) => { const r = gh.getBoundingClientRect(); const y = (e.clientY - r.top) / Math.max(1, r.height); return y < 0.28 ? "before" : y > 0.72 ? "after" : "inside"; };
   root.addEventListener("dragover", (e) => {
+    if (dragId && !dragG && e.dataTransfer) e.dataTransfer.dropEffect = e.ctrlKey || e.metaKey ? "copy" : "move"; // Ctrl = show it there as well
     if (dragG) {
       const gh = e.target.closest(".cx-td-gh[data-gh]"), end = e.target.closest(".cx-td-addgroup");
       root.querySelectorAll(".is-over-b,.is-over-a,.is-over-in,.is-over").forEach((n) => n.classList.remove("is-over-b", "is-over-a", "is-over-in", "is-over"));
@@ -411,7 +433,7 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
       else if (end) { e.preventDefault(); end.classList.add("is-over"); }
       return;
     }
-    if (!dragId) return; const row = e.target.closest(".cx-td-row[data-id]"), gh = e.target.closest(".cx-td-gh[data-gh]"), rl = e.target.closest(".cx-td-rl[data-sel]"), add = e.target.closest(".cx-td-addrow");
+    if (!dragId) return; const row = e.target.closest(".cx-td-row[data-id]:not([data-ref])"), gh = e.target.closest(".cx-td-gh[data-gh]"), rl = e.target.closest(".cx-td-rl[data-sel]"), add = e.target.closest(".cx-td-addrow");
     root.querySelectorAll(".is-over,.is-over-b,.is-over-a").forEach((n) => n.classList.remove("is-over", "is-over-b", "is-over-a"));
     if (row && row.dataset.id !== dragId) { e.preventDefault(); const r = row.getBoundingClientRect(); row.classList.add(e.clientY < r.top + r.height / 2 ? "is-over-b" : "is-over-a"); }
     else if (gh || add) { e.preventDefault(); (gh || add).classList.add("is-over"); } else if (rl && (rl.dataset.sel === "inbox" || TD.listById(T(), rl.dataset.sel))) { e.preventDefault(); rl.classList.add("is-over"); }
@@ -423,7 +445,12 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
       if (r && r.ok) { e.preventDefault(); put("lists", { id: list.id, groups: r.groups }); } else if (r) cx.toast("Not possible: " + r.reason);
       return;
     }
-    if (!dragId) return; const id = dragId; dragId = null; const row = e.target.closest(".cx-td-row[data-id]"), gh = e.target.closest(".cx-td-gh[data-gh]"), rl = e.target.closest(".cx-td-rl[data-sel]"), add = e.target.closest(".cx-td-addrow");
+    if (!dragId) return; const id = dragId; dragId = null; const row = e.target.closest(".cx-td-row[data-id]:not([data-ref])"), gh = e.target.closest(".cx-td-gh[data-gh]"), rl = e.target.closest(".cx-td-rl[data-sel]"), add = e.target.closest(".cx-td-addrow");
+    if (e.ctrlKey || e.metaKey) { // Ctrl + drop = show the item there as well (a link), instead of moving it
+      const it = T().items.find((x) => x.id === id); if (!it) return;
+      if (gh) { e.preventDefault(); return linkInto(it, sel, gh.dataset.gh); } if (add) { e.preventDefault(); const [l, g] = add.dataset.cont.split("|"); return linkInto(it, l, g || null); } if (rl && TD.listById(T(), rl.dataset.sel)) { e.preventDefault(); return linkInto(it, rl.dataset.sel, null); }
+      if (row) { e.preventDefault(); const tgt = T().items.find((x) => x.id === row.dataset.id); if (tgt) return linkInto(it, tgt.list, tgt.group); }
+    }
     if (row && row.dataset.id !== id) { e.preventDefault(); const tgt = T().items.find((x) => x.id === row.dataset.id); if (!tgt) return; const r = row.getBoundingClientRect(); const pr = TD.isTask(tgt) ? tgt.prio || 0 : null; if (e.clientY < r.top + r.height / 2) moveTo([id], tgt.list, tgt.group, tgt.id, null, pr); else moveTo([id], tgt.list, tgt.group, null, tgt.id, pr); }
     else if (gh) { e.preventDefault(); moveTo([id], sel, gh.dataset.gh); } else if (add) { e.preventDefault(); const [l, g] = add.dataset.cont.split("|"); moveTo([id], l, g || null); }
     else if (rl && (rl.dataset.sel === "inbox" || TD.listById(T(), rl.dataset.sel))) { e.preventDefault(); moveTo([id], rl.dataset.sel, null); cx.toast("Moved"); }

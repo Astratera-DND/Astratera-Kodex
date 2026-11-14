@@ -9,7 +9,7 @@ const SHOTS = process.env.SHOTS || "";
   const b = await chromium.launch(); const page = await (await b.newContext({ viewport: { width: 1300, height: 900 } })).newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
   await page.goto(`http://127.0.0.1:${port}/?token=t`); await page.waitForSelector(".cx-home");
   const mk = (pg) => page.evaluate(async (pg) => { pg = { id: crypto.randomUUID(), kind: "page", parentId: null, tags: [], props: [], relations: [], doc: { type: "doc", content: [{ type: "paragraph" }] }, ...pg }; await fetch("/api/page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pg) }); return pg.id; }, pg);
-  const sys = await mk({ title: "Sol", type: "system" }); const terra = await mk({ title: "Terra", type: "planet", placeParent: sys, placed: true });
+  const sys = await mk({ title: "Sol", type: "system" }); const terra = await mk({ title: "Aldoria", type: "planet", placeParent: sys, placed: true });
   const main = await mk({ title: "Main Location", type: "location", placeParent: terra, placed: true, tags: [{ label: "Main Location" }, { label: "Hub" }] }); const sub = await mk({ title: "Sub Location", type: "location", placeParent: main, placed: true });
   const deep = await mk({ title: "Deep Room", type: "location", placeParent: sub, placed: true }); const other = await mk({ title: "Elsewhere", type: "location", placeParent: terra, placed: true });
   await mk({ title: "Bob", type: "npc", relations: [{ id: sub }] }); await mk({ title: "Ann", type: "npc", relations: [{ id: main }] }); await mk({ title: "Hermit", type: "npc" });
@@ -19,9 +19,9 @@ const SHOTS = process.env.SHOTS || "";
   const shot = async (name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name + ".png") }); };
   const names = (sel) => page.$$eval(sel, (n) => n.map((x) => x.textContent.replace(/\s+/g, " ").trim()));
 
-  // ---- list: a tree. Terra is not on the page (a planet) -> a header; Main > Sub > Deep nest below it, Elsewhere beside Main
+  // ---- list: a tree. Aldoria is not on the page (a planet) -> a header; Main > Sub > Deep nest below it, Elsewhere beside Main
   await open("location", "list");
-  const heads = await names(".cx-loc-head"); check("the planet that is not a Location page becomes a header", heads.length === 1 && /Terra/.test(heads[0]), heads.join("|"));
+  const heads = await names(".cx-loc-head"); check("the planet that is not a Location page becomes a header", heads.length === 1 && /Aldoria/.test(heads[0]), heads.join("|"));
   const rows = await names(".cx-db-li-title"); check("pages are listed in tree order (Elsewhere, Main, Sub, Deep)", rows.join(",") === "Elsewhere,Main Location,Sub Location,Deep Room", rows.join(","));
   const depth = await page.$$eval(".cx-loc-line .cx-db-li", (n) => n.map((x) => { let d = 0; for (let e = x.closest(".cx-loc-kids"); e; e = e.parentElement && e.parentElement.closest(".cx-loc-kids")) d++; return d; }));
   check("they are nested one level per place", depth.join() === "1,1,2,3", depth.join());
@@ -39,7 +39,7 @@ const SHOTS = process.env.SHOTS || "";
   await page.click("[data-locall=expand]");
 
   // ---- table
-  await open("location", "table"); const trs = await names(".cx-loc-table tbody tr"); check("table: the same tree, one row per place with a header row for the planet", trs.length === 5 && /Terra/.test(trs[0]) && /Elsewhere/.test(trs[1]) && /Deep Room/.test(trs[4]), trs.join("|"));
+  await open("location", "table"); const trs = await names(".cx-loc-table tbody tr"); check("table: the same tree, one row per place with a header row for the planet", trs.length === 5 && /Aldoria/.test(trs[0]) && /Elsewhere/.test(trs[1]) && /Deep Room/.test(trs[4]), trs.join("|"));
   const pads = await page.$$eval(".cx-loc-table td.cx-db-name", (n) => n.map((x) => parseInt(x.style.paddingLeft))); check("table: names are indented by depth", pads[1] < pads[2] && pads[2] < pads[3], pads.join());
   await shot("table");
   await page.click(".cx-loc-table .cx-caret[data-gk^='loc:']:nth-of-type(1)").catch(() => {});
@@ -61,10 +61,10 @@ const SHOTS = process.env.SHOTS || "";
 
   // ---- NPCs grouped by location: nested, foldable sections in all three views
   for (const v of ["list", "gallery", "table"]) {
-    await open("npc", v); const hd = await names(".cx-loc-head"); check(`NPCs (${v}): sections Terra › Main Location › Sub Location, and "No location" for the hermit`, hd.length === 3 && /Terra/.test(hd[0]) && /Main Location/.test(hd[1]) && /Sub Location/.test(hd[2]) && /No location/.test(await page.textContent(".cx-db-group")), hd.join("|"));
+    await open("npc", v); const hd = await names(".cx-loc-head"); check(`NPCs (${v}): sections Aldoria › Main Location › Sub Location, and "No location" for the hermit`, hd.length === 3 && /Aldoria/.test(hd[0]) && /Main Location/.test(hd[1]) && /Sub Location/.test(hd[2]) && /No location/.test(await page.textContent(".cx-db-group")), hd.join("|"));
   }
   await open("npc", "list"); await shot("npc-list");
-  await page.click(".cx-loc-line.is-virtual .cx-caret"); await page.waitForTimeout(150); check("NPCs: folding Terra hides everything below it", (await page.$$(".cx-db-li-title")).length === 1, "");
+  await page.click(".cx-loc-line.is-virtual .cx-caret"); await page.waitForTimeout(150); check("NPCs: folding Aldoria hides everything below it", (await page.$$(".cx-db-li-title")).length === 1, "");
   await page.click(".cx-loc-line.is-virtual .cx-caret"); await page.waitForTimeout(100);
   // plain groups are foldable too and remember it
   await page.evaluate(() => { window.cx.settings.typeViews.npc = { view: "list", groupBy: "tag", opts: {} }; }); await page.evaluate(() => window.codexApp.openPage("home")); await page.evaluate(() => window.codexApp.openPage("type:npc")); await page.waitForSelector(".cx-db-group.is-fold");
@@ -74,7 +74,7 @@ const SHOTS = process.env.SHOTS || "";
   // ---- tool: tag by location
   await page.evaluate(() => window.codexApp.openPage("home")); await page.waitForSelector("[data-tool=tagloc]"); await page.click("[data-tool=tagloc]");
   await page.waitForSelector(".cx-modal [data-apply]"); const txt = await page.textContent(".cx-modal");
-  check("the tool previews tags (Terra for the places below it and the NPCs, Sol for the system)", /Terra\s*\d+/.test(txt) && /Sol\s*1/.test(txt), txt);
+  check("the tool previews tags (Aldoria for the places below it and the NPCs, Sol for the system)", /Aldoria\s*\d+/.test(txt) && /Sol\s*1/.test(txt), txt);
   await page.click(".cx-modal input[name=m][value=own]"); await page.waitForTimeout(400);
   const txt2 = await page.textContent(".cx-modal"); check("'own place' mode previews Sub Location / Main Location", /Sub Location/.test(txt2) && /Main Location/.test(txt2) && /Elsewhere/.test(txt2), txt2);
   await page.click(".cx-modal [data-apply]"); await page.waitForFunction(() => /tagged/.test(document.querySelector(".cx-modal").textContent));

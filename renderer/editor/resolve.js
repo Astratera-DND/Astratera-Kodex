@@ -262,14 +262,14 @@ export async function resolveTimeline(editor, { from, to } = editor.state.select
 // ------------------------------------------------------------------------------------------------- spoken lines -> Dialog
 const inDialog = (state, pos) => { const $p = state.doc.resolve(pos); for (let d = $p.depth; d > 0; d--) { const n = $p.node(d); if (n.type.name === "toggle" && n.attrs.role === "dialog") return true; } return false; };
 
-/** The speaker named by the line right above a block: a short paragraph "Rendok:" (a page mention or the title of one NPC page). { label, page|null } or null when there is no such line. */
+/** The speaker named by the line right above a block: a short paragraph "Corvin:" (a page mention or the title of one NPC page). { label, page|null } or null when there is no such line. */
 function speakerAbove(state, pos) {
   const $p = state.doc.resolve(pos); let idx = $p.index(); let prev = null;
   while (idx > 0) { const c = $p.parent.child(idx - 1); if (c.type.name === "paragraph" && !c.textContent.trim() && !c.childCount) { idx--; continue; } prev = c; break; } // empty lines between the label and the quote do not matter
   if (!prev || (prev.type.name !== "paragraph" && prev.type.name !== "heading")) return null;
   const text = prev.textBetween(0, prev.content.size, " ", leaf).replace(/[\s\u00a0\u200b]+/g, " ").trim(); const m = /^(.{1,60}?)\s*[:：]$/.exec(text); if (!m) return null;
   let page = null; prev.descendants((n) => { if (!page && n.type.name === "pageMention" && n.attrs.id && cx.pages.get(n.attrs.id)) page = cx.pages.get(n.attrs.id); });
-  if (!page) { // the title of one NPC page, or a title followed by a remark: "Rendok (flüstert):"
+  if (!page) { // the title of one NPC page, or a title followed by a remark: "Corvin (flüstert):"
     const k = normName(m[1]); const npcs = [...cx.pages.values()].filter((q) => q.type === "npc" && String(q.title || "").trim().length >= 2);
     let hits = npcs.filter((q) => normName(q.title) === k); if (!hits.length) hits = npcs.filter((q) => { const t = normName(q.title); return k.startsWith(t) && !new RegExp("^" + WORD).test(k.slice(t.length)); });
     if (hits.length > 1) { const longest = Math.max(...hits.map((q) => q.title.length)); hits = hits.filter((q) => q.title.length === longest); }
@@ -281,7 +281,7 @@ function speakerAbove(state, pos) {
 
 /**
  * The spoken lines in [from, to]: whole paragraphs that are one quotation, quote blocks, or – when the selection sits inside one paragraph – the selected quotation. Lines already in a Dialog
- * section are left alone. A line with a speaker label above it ("Rendok:" + the quote) carries `label` (and `speaker` = the NPC page when the label names one): that is a script, not loose dialog.
+ * section are left alone. A line with a speaker label above it ("Corvin:" + the quote) carries `label` (and `speaker` = the NPC page when the label names one): that is a script, not loose dialog.
  */
 export function quotesIn(editor, from, to) {
   const { state } = editor; const out = [];
@@ -347,7 +347,7 @@ async function dialogOwner(editor, firstPos, x, y) {
 
 /**
  * Spoken lines -> a Dialog section right where they are, assigned to the NPC who speaks (`who`). Nothing is moved to another page.
- * A speaker label above the line ("Rendok:") names the NPC and is replaced by the section's speaker; lines without one belong to the NPC of this page / card, else the DM is asked once.
+ * A speaker label above the line ("Corvin:") names the NPC and is replaced by the section's speaker; lines without one belong to the NPC of this page / card, else the DM is asked once.
  * Neighbouring lines of the same speaker share one section. `only` = the lines to take (default: all in the selection).
  */
 export async function resolveDialog(editor, { from, to } = editor.state.selection, { x = 0, y = 0, quiet = false, only = null } = {}) {
@@ -426,7 +426,7 @@ export function profileFromSelection(editor, from, to) {
   if (!profileTarget(editor)) return null;
   { const a = editor.state.doc.resolve(from); if (!a.parent.isTextblock || !a.sameParent(editor.state.doc.resolve(to))) return null; } // only a bare word / number inside one line
   const text = editor.state.doc.textBetween(from, to, " ").replace(/\s+/g, " ").trim(); if (!text || text.length > 80) return null;
-  if (/^(rasse|race|volk|spezies|species|alter|age)\s*[:=]/i.test(text)) return null; // a whole "Rasse: Forgekin" line is resolved as a line: the field is set and the line leaves the text
+  if (/^(rasse|race|volk|spezies|species|alter|age)\s*[:=]/i.test(text)) return null; // a whole "Rasse: Ironborn" line is resolved as a line: the field is set and the line leaves the text
   const am = AGE_RE.exec(text); if (am) return { age: am[1] };
   const cands = [...cx.pages.values()].filter((m) => (m.type === "folk" || m.type === "monster") && String(m.title || "").trim().length >= 2);
   const exact = cands.filter((m) => fold(m.title.trim()) === fold(text)); if (exact.length === 1) return { race: exact[0] };
@@ -450,12 +450,12 @@ function raceByText(text) {
   const exact = cands.filter((m) => fold(m.title.trim()) === t); if (exact.length) return pick(exact);
   const inside = cands.filter((m) => new RegExp(`(?<!${WORD})${esc(m.title.trim())}(?:e?n|s|er)?(?!${WORD})`, "iu").test(String(text))).sort((a, b) => b.title.length - a.title.length);
   if (inside.length) return pick(inside);
-  // the other way round: the word is part of a longer title ("Forgekin (Schmiedegeborene)", "Warborn Clans")
+  // the other way round: the word is part of a longer title ("Ironborn (Eisengeborene)", "Stormborn Clans")
   const part = cands.filter((m) => t.length >= 3 && new RegExp(`(?<!${WORD})${esc(t)}(?!${WORD})`, "iu").test(fold(m.title)));
   return part.length === 1 ? part[0] : null;
 }
 
-/** "Rasse: Forgekin" and there is no such Folk page: offer to create it or to take another one. Resolves a page meta or null (leave the text). */
+/** "Rasse: Ironborn" and there is no such Folk page: offer to create it or to take another one. Resolves a page meta or null (leave the text). */
 function askRace(value, x, y) {
   return new Promise((resolve) => {
     const make = async () => { try { const pg = { id: crypto.randomUUID(), title: value, kind: "page", parentId: await cx.typeGroupId("folk"), type: "folk", tags: [], props: [], relations: [], icon: null, cover: null, order: Date.now() }; const meta = await api.createPage(pg); cx.upsertMeta(meta); return meta; } catch (e) { cx.toast("Could not create the Folk page"); return null; } };
@@ -499,7 +499,7 @@ export async function resolveAll(editor, { compact = false } = {}) {
     const roles = (cx.roles && cx.roles()) || undefined;
     // 1. one-paragraph "lines" → paragraphs
     rewriteBlocks(editor, from, to, (b) => RA.explode(b, roles)); ({ from, to } = rng());
-    // 2. quotes → a Dialog section where they are, assigned to the speaker ("Rendok:" above the line, the NPC of this page, or asked)
+    // 2. quotes → a Dialog section where they are, assigned to the speaker ("Corvin:" above the line, the NPC of this page, or asked)
     const qs = quotesIn(editor, from, to);
     if (qs.length) { const r = await resolveDialog(editor, { from, to }, { quiet: true, only: qs }); if (r === false) return; if (r) done.dialog = r; ({ from, to } = rng()); }
     // 3. Alter / Rasse → fields, headings-by-colon → sections

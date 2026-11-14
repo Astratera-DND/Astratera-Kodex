@@ -4,6 +4,7 @@
  */
 import { mountSyncedBlock } from "../views/synced.js";
 import { pageIconHtml, cx, esc } from "../cx.js";
+import { iconHtml } from "../icons.js";
 import { renderDatabase } from "../views/database.js";
 import { pickRole, setSectionHidden } from "../views/sections.js";
 import { pickPage } from "../views/picker.js";
@@ -51,12 +52,12 @@ export const withToggle = (Toggle) => Toggle.extend({
         const role = n.attrs.role;
         if (role) {
           const r = cx.role(role); const hid = isHidden(n, cx.roles()); dom.dataset.role = role; dom.dataset.gm = hid ? "1" : "0"; dom.style.setProperty("--rolec", `var(--c-${r.color}, var(--border))`);
-          bar.hidden = false; badge.hidden = false; badge.textContent = r.icon; badge.title = `${cx.sectionTitle(r)}${hid ? " (hidden from players)" : ""} – click to change the role`;
-          vis.hidden = false; vis.textContent = hid ? "🔒" : "👁"; vis.title = hid ? "Hidden from players – click to show it to them" : "Shown to players – click to hide it from them";
+          bar.hidden = false; badge.hidden = false; badge.innerHTML = iconHtml(r.icon); badge.title = `${cx.sectionTitle(r)}${hid ? " (hidden from players)" : ""} – click to change the role`;
+          vis.hidden = false; vis.innerHTML = iconHtml(hid ? "🔒" : "👁"); vis.dataset.state = hid ? "hidden" : "shown"; vis.title = hid ? "Hidden from players – click to show it to them" : "Shown to players – click to hide it from them";
         } else { delete dom.dataset.role; delete dom.dataset.gm; dom.style.removeProperty("--rolec"); badge.hidden = true; vis.hidden = true; bar.hidden = true; }
         if (role === "dialog") {
           const id = n.attrs.who; const meta = id ? cx.pages.get(id) : null; who.hidden = false; who.classList.toggle("is-empty", !id); who.classList.toggle("is-dead", !!id && !meta);
-          who.innerHTML = id ? `<span class="cx-mention-ico">${meta ? pageIconHtml(meta) : "🗣"}</span><span>${esc(meta ? meta.title || "Untitled" : "Unknown NPC")}</span>` : "＋ Speaker";
+          who.innerHTML = id ? `<span class="cx-mention-ico">${meta ? pageIconHtml(meta) : iconHtml("🗣")}</span><span>${esc(meta ? meta.title || "Untitled" : "Unknown NPC")}</span>` : "＋ Speaker";
           who.title = id ? "Who speaks these lines – click to open or change" : "Assign the NPC who speaks these lines (sent to Kurator with the dialog)"; if (id) dom.dataset.who = id; else delete dom.dataset.who;
         } else { who.hidden = true; delete dom.dataset.who; }
       };

@@ -22,6 +22,9 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   check("tooltips and placeholders lose the emoji", r.title === "Roll" && r.ph === "find", r.title + "|" + r.ph);
   check("<option> text loses the emoji (cannot hold an icon)", r.opt === "Goal", r.opt);
   check(":kurator: is the Kurator app icon (image)", /<img/.test(r.kur), r.kur);
+  const zwj = await page.evaluate(() => { const d = document.createElement("div"); d.innerHTML = `<span>👩‍🚀 astronaut</span><span>🚀 rocket</span>`; document.body.appendChild(d); return new Promise((res) => setTimeout(() => res({ seq: d.children[0].innerHTML, solo: d.children[1].innerHTML }), 100)); });
+  check("an emoji that is part of a longer one (👩‍🚀) is left whole", zwj.seq.includes("👩‍🚀") && !/<svg|<img/.test(zwj.seq), zwj.seq);
+  check("…while the same emoji alone still becomes an icon", /<svg|<img/.test(zwj.solo), zwj.solo);
   check("an unknown :shortcode: stays text", r.keep === ":10: not an icon", r.keep);
   const kind = await page.evaluate(() => { document.querySelector('[data-nav="todo"]').click(); return new Promise((res) => setTimeout(res, 600)); }).then(async () => { await page.click("[data-new]"); await page.waitForSelector(".cx-tdm-tpls"); await page.click("[data-ok]"); await page.waitForSelector(".cx-td-gh .cx-i"); return page.$eval(".cx-td-gh .cx-i svg", (e) => getComputedStyle(e).stroke); });
   check("a colour that is already set (work kind) is kept for the icon", !/url/.test(kind) && /rgb/.test(kind), kind);

@@ -54,6 +54,15 @@ export const SHORTCUTS = {
   toggleAll: S("Ctrl+Alt+T", "Open / close all toggles", "Block actions", { ed: true }),
 };
 
+/** Keys that work inside a tool and are fixed (shown in the shortcut editor for reference, not assignable). */
+export const FIXED_KEYS = [
+  { group: "To-do lists", rows: [["Enter", "Finish the item and start the next one"], ["Shift+Enter", "New line inside the item"], ["Tab / Shift+Tab", "Indent / outdent"], ["Alt+↑ / Alt+↓", "Raise / lower the priority (Alt+Shift: all the way)"], ["Ctrl+Enter", "Tick the item"], ["Esc", "Stop editing (an empty new item disappears)"], ["Ctrl+drag", "Drop an item on a list or group = also show it there"]] },
+  { group: "Quick to-do box", rows: [["Enter", "Where to? Enter again saves"], ["Tab", "Choose the place without saving"], ["Alt+1 … Alt+5", "Save in one of the recent places"], ["Ctrl+Enter", "Save in the suggested place and close"], ["! / !! / !!!", "At the end of the text: priority steps"], ["Esc", "Close"]] },
+  { group: "Quick idea box", rows: [["Ctrl+Enter", "Save"], ["Enter", "New line"], ["Alt+E", "Edit an idea you saved earlier"], ["Esc", "Close"]] },
+  { group: "Pinned note", rows: [["Enter", "Add the note"], ["Shift+Enter", "New line"], ["Esc", "Fold the panel"]] },
+  { group: "Search", rows: [["Ctrl+F (again)", "This page → everything; in the To-do view: this list → all to-dos"], ["Ctrl+K (again)", "Search wider"], ["↑ / ↓ / Enter", "Choose a result / open it"]] },
+];
+
 const NAMED = { "\\": "Backslash", "[": "BracketLeft", "]": "BracketRight", "/": "Slash", ",": "Comma", ".": "Period", ";": "Semicolon", "'": "Quote", "-": "Minus", "=": "Equal", " ": "Space", Space: "Space" };
 const codeOf = (k) => (/^[a-z]$/i.test(k) ? "Key" + k.toUpperCase() : /^[0-9]$/.test(k) ? "Digit" + k : NAMED[k] || k);
 

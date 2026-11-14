@@ -283,3 +283,20 @@ export async function reviewDue() {
     }
   } finally { reviewing = false; }
 }
+
+/** Pick a list or group (a "place"): a few letters of each part find it ("s14 mu"). Resolves { list, group, path } or null. `skip` = place keys to leave out. */
+export function pickPlace({ title = "Which place?", skip = [] } = {}) {
+  return new Promise((resolve) => {
+    const wrap = modal(`<div class="cx-modal-title"></div><input class="cx-input" placeholder="A few letters of each part, e.g. s14 mu" spellcheck="false"><div class="cx-tdm-places"></div>`);
+    wrap.querySelector(".cx-modal-title").textContent = title; const inp = wrap.querySelector("input"), box = wrap.querySelector(".cx-tdm-places"); let hits = [], at = 0;
+    const done = (v) => { wrap.remove(); resolve(v); }; closeOnEsc(wrap, done);
+    const draw = () => {
+      hits = TD.rankDestinations(TD.destinations(cx.todos).filter((d) => d.list !== TD.INBOX && !skip.includes(d.list + "|" + (d.group || ""))), inp.value, {}).slice(0, 12); at = Math.min(at, Math.max(0, hits.length - 1));
+      box.innerHTML = hits.map((d, i) => `<div class="cx-cap-pick-it${i === at ? " is-on" : ""}" data-i="${i}">${d.path.length > 1 ? `<span class="cx-dim">${esc(d.path.slice(0, -1).join(" › "))} › </span>` : ""}<b>${esc(d.path[d.path.length - 1])}</b></div>`).join("") || `<div class="cx-dim cx-tdm-none">No place matches.</div>`;
+      box.querySelectorAll("[data-i]").forEach((n) => (n.onmousedown = (e) => { e.preventDefault(); done(hits[Number(n.dataset.i)]); }));
+    };
+    inp.addEventListener("input", () => { at = 0; draw(); });
+    inp.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") { e.preventDefault(); at = Math.min(hits.length - 1, at + 1); draw(); } else if (e.key === "ArrowUp") { e.preventDefault(); at = Math.max(0, at - 1); draw(); } else if (e.key === "Enter") { e.preventDefault(); if (hits[at]) done(hits[at]); } });
+    draw(); inp.focus();
+  });
+}

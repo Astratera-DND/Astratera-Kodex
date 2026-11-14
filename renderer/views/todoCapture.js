@@ -60,7 +60,7 @@ export function mountTodoCapture(host, { getCurrent, startKey = null, onClose = 
 
   // ---- the place picker
   /** mode: "choose" (Tab: just pick the place) · "save" (Enter: pick the place and save the to-do) · "lines" (a pasted list waits for its place) */
-  const openPicker = (mode = "choose") => { pickMode = mode; pickBox.hidden = false; pickIn.value = ""; pickIn.placeholder = mode === "choose" ? "Which place? A few letters of each part, e.g. s14 mu" : mode === "lines" ? "Where do these to-dos go? Enter = the highlighted place" : "Where does it go? Enter = the highlighted place, or type a few letters (s14 mu)"; sel = 0; drawPicker(); pickIn.focus(); };
+  const openPicker = (mode = "choose") => { pickMode = mode; pickBox.hidden = false; pickIn.value = ""; pickIn.placeholder = mode === "choose" ? "Which place? A few letters, e.g. s14 mu" : mode === "lines" ? "Where do these go? (Enter = highlighted)" : "Where does it go? (Enter = highlighted)"; sel = 0; drawPicker(); pickIn.focus(); };
   const closePicker = (back = true) => { pickBox.hidden = true; pendingLines = null; if (back) m.focus(); };
   const drawPicker = () => {
     let r = TD.rankDestinations(dests(), pickIn.value, mem.usage);

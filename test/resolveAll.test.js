@@ -2,12 +2,12 @@ const assert = require("assert");
 const RA = require("../src/resolveAll"); const QT = require("../src/quotes");
 const P = (t) => ({ type: "paragraph", content: t ? [{ type: "text", text: t }] : undefined });
 const txt = (b) => JSON.stringify(b);
-const findRace = (v) => (/^warborn$/i.test(v) ? { id: "w1", title: "Warborn" } : null);
+const findRace = (v) => (/^stormborn$/i.test(v) ? { id: "w1", title: "Stormborn" } : null);
 
 // the test text of the DM
-const blocks = [P("Test text Vladi,"), { type: "blockquote", content: [P("Saying")] }, P("Alter: 130 Jahre,"), P("Rasse:  Warborn"), P("Historie: "), { type: "bulletList", content: [{ type: "listItem", content: [P("Test")] }] }];
+const blocks = [P("Test text Vladi,"), { type: "blockquote", content: [P("Saying")] }, P("Alter: 130 Jahre,"), P("Rasse:  Stormborn"), P("Historie: "), { type: "bulletList", content: [{ type: "listItem", content: [P("Test")] }] }];
 const r = RA.structure(blocks, { isNpc: true, findRace });
-assert.strictEqual(r.age, "130"); assert.deepStrictEqual(r.race, { id: "w1", title: "Warborn" });
+assert.strictEqual(r.age, "130"); assert.deepStrictEqual(r.race, { id: "w1", title: "Stormborn" });
 assert.deepStrictEqual(r.blocks.map((b) => b.type), ["paragraph", "blockquote", "toggle"]);
 const t = r.blocks[2]; assert.strictEqual(t.attrs.role, "history"); assert.strictEqual(t.content[0].content[0].text, "Historie"); assert.strictEqual(t.content[1].type, "bulletList");
 assert.deepStrictEqual(r.sections, [{ role: "history", title: "Historie" }]);

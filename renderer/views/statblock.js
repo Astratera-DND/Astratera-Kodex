@@ -163,7 +163,7 @@ export function mountStatBlock(dom, io) {
 export function pickStatPreset() {
   return new Promise((resolve) => {
     const wrap = document.createElement("div"); wrap.className = "cx-modal-wrap";
-    wrap.innerHTML = `<div class="cx-modal cx-fill"><div class="cx-modal-title">Stat block from a preset</div><input class="cx-input" data-q placeholder="Search by name, type or CR…"><div class="cx-fill-list cx-sbp-list"></div><div class="cx-dim">2024 layout. Every value can be edited afterwards; sci-fi presets are original.</div><div class="cx-modal-actions"><button type="button" class="cx-btn" data-x>Cancel</button></div></div>`;
+    wrap.innerHTML = `<div class="cx-modal cx-fill"><div class="cx-modal-title">Stat block from a preset</div><input class="cx-input" data-q placeholder="Search by name, type or CR…"><div class="cx-fill-list cx-sbp-list"></div><div class="cx-dim cx-sbp-attr">2024 layout; every value can be edited afterwards. <span data-attr>Licence ▸</span></div><div class="cx-modal-actions"><button type="button" class="cx-btn" data-x>Cancel</button></div></div>`;
     document.body.appendChild(wrap); const list = wrap.querySelector(".cx-sbp-list"), q = wrap.querySelector("[data-q]");
     const done = (v) => { wrap.remove(); resolve(v); };
     const draw = () => {
@@ -172,6 +172,7 @@ export function pickStatPreset() {
       list.querySelectorAll("[data-id]").forEach((b) => (b.onclick = () => done(PRE.presetData(b.dataset.id))));
     };
     q.oninput = draw; draw(); q.focus();
+    wrap.querySelector("[data-attr]").onclick = (e) => { const d = wrap.querySelector(".cx-sbp-attr"); d.textContent = PRE.ATTRIBUTION; e.stopPropagation(); };
     wrap.querySelector("[data-x]").onclick = () => done(null);
     wrap.addEventListener("mousedown", (e) => { if (e.target === wrap) done(null); });
     wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") done(null); if (e.key === "Enter") { const f = list.querySelector("[data-id]"); if (f) f.click(); } });
