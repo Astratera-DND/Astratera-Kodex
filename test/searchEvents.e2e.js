@@ -10,7 +10,7 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   await page.evaluate(async () => { const tl = window.cx.tl.timelines.find((t) => t.scale === "linear"); await window.cx.saveEvent({ timeline: tl.id, track: tl.tracks[0].id, title: "The Rift opens", at: -300, doc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "A scar of violet light over Karthy." }] }] } }); await window.cx.saveEvent({ timeline: tl.id, track: tl.tracks[0].id, title: "Great war", at: -250 }); });
   await page.evaluate(() => window.cx.reloadPages());
   await page.keyboard.press("Control+k"); await page.waitForSelector(".cx-search-input"); await page.fill(".cx-search-input", "rift"); await page.waitForTimeout(600);
-  let t = await page.textContent(".cx-search-list"); check("a title match in 'Everything' lists the event with its time", /The Rift opens/.test(t) && /300 years ago/.test(t) && /🕰/.test(t), t);
+  let t = await page.textContent(".cx-search-list"); check("a title match in 'Everything' lists the event with its time", /The Rift opens/.test(t) && /300 years ago/.test(t) && (await page.$$(".cx-search-list .cx-i")).length >= 1, t);
   await page.fill(".cx-search-input", "violet"); await page.waitForTimeout(600); t = await page.textContent(".cx-search-list"); check("the event text is searched too", /The Rift opens/.test(t) && /violet/.test(t), t);
   // scope ring has its own scope
   const scopes = await page.$$eval(".cx-search-scopes .cx-chip", (n) => n.map((x) => x.textContent)); check("there is a 'Timeline events' scope", scopes.includes("Timeline events"), scopes.join());

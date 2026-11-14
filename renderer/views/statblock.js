@@ -87,11 +87,11 @@ export function mountStatBlock(dom, io) {
       popMenu(r.left, r.bottom + 4, [
         { label: "Copy as text", fn: () => copy(SB.statBlockText(sb), "Copied") },
         { label: "Copy as Markdown", fn: () => copy(SB.statBlockMarkdown(sb), "Copied as Markdown") },
-        { label: "Copy for Kurator (JSON)", fn: () => copy(JSON.stringify(SB.toKurator(sb), null, 2), "Copied in Kurator's format") },
+        { label: ":kurator: Copy for Kurator (JSON)", fn: () => copy(JSON.stringify(SB.toKurator(sb), null, 2), "Copied in Kurator's format") },
         ...(io.editable() ? [
           { label: "Copy from another page…", fn: () => copyFrom() },
           { label: "Paste from D&D Beyond / text…", fn: () => pasteText() },
-          { label: "Paste from Kurator…", fn: () => pasteKurator() },
+          { label: ":kurator: Paste from Kurator…", fn: () => pasteKurator() },
           { label: "Replace with a preset…", fn: async () => { const d = await pickStatPreset(); if (!d) return; if (!(await confirmBox({ title: "Replace this stat block?", body: "The current values are replaced by the preset “" + d.name + "”. You can undo with Ctrl+Z.", ok: "Replace", danger: true }))) return; const t = thisPage(); if (t && t.title) d.name = t.title; sb = d; io.set(sb); draw(); } },
           ...(io.remove ? [{ label: "Delete stat block", danger: true, fn: () => io.remove() }] : []),
           { label: "Reset to Villager (2024)", fn: async () => { if (await confirmBox({ title: "Replace this stat block?", body: "The current values are replaced by the 2024 Villager. You can undo with Ctrl+Z.", ok: "Replace", danger: true })) { sb = SB.villager(); const t = thisPage(); if (t) sb.name = t.title; io.set(sb); draw(); } } },

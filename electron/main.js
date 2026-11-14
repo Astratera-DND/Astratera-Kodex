@@ -96,24 +96,29 @@ function openWindow() {
 /**
  * Quick idea from anywhere (also while Kurator has focus): a global hotkey opens a small always-on-top capture window.
  * Pressing it again while the window is open "double taps": the idea goes to the page open in Kodex instead of the Inbox.
- * Configure in <userData>/config.json: { "captureHotkey": "CommandOrControl+Alt+I" } ("" turns it off).
+ * Quick to-do: its own window (hotkey "todoHotkey", default CommandOrControl+Alt+Shift+T) – the same press again links the page open in Kodex.
+ * Configure in <userData>/config.json: { "captureHotkey": "CommandOrControl+Alt+I", "todoHotkey": "…" } ("" turns one off).
  */
-let captureWin = null;
-function openCapture() {
+let captureWin = null, todoWin = null;
+function openCapture(mode = "idea") {
   if (!url) return;
-  if (captureWin && !captureWin.isDestroyed()) { captureWin.show(); captureWin.focus(); captureWin.webContents.executeJavaScript("window.cxTap&&window.cxTap()").catch(() => {}); return; }
-  const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()); const w = 580, h = 380;
-  captureWin = new BrowserWindow({ width: w, height: h, x: Math.round(workArea.x + (workArea.width - w) / 2), y: Math.round(workArea.y + workArea.height * 0.22), frame: false, resizable: false, minimizable: false, maximizable: false, alwaysOnTop: true, skipTaskbar: true, show: false, backgroundColor: "#191919", title: "Quick idea", icon: APP_ICON, webPreferences: { contextIsolation: true, nodeIntegration: false } });
-  captureWin.setAlwaysOnTop(true, "screen-saver");
-  captureWin.once("ready-to-show", () => { captureWin.show(); captureWin.focus(); captureWin.webContents.executeJavaScript("window.cxFocus&&window.cxFocus()").catch(() => {}); });
-  captureWin.on("blur", () => { /* keep open: the user may be copying text from another app */ });
-  captureWin.on("closed", () => { captureWin = null; });
-  captureWin.loadURL(url.replace("/?", "/capture.html?"));
+  const todo = mode === "todo"; const existing = todo ? todoWin : captureWin;
+  if (existing && !existing.isDestroyed()) { existing.show(); existing.focus(); existing.webContents.executeJavaScript("window.cxTap&&window.cxTap()").catch(() => {}); return; }
+  const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()); const w = 580, h = todo ? 330 : 380;
+  const win = new BrowserWindow({ width: w, height: h, x: Math.round(workArea.x + (workArea.width - w) / 2), y: Math.round(workArea.y + workArea.height * 0.22), frame: false, resizable: false, minimizable: false, maximizable: false, alwaysOnTop: true, skipTaskbar: true, show: false, backgroundColor: "#191919", title: todo ? "Quick to-do" : "Quick idea", icon: APP_ICON, webPreferences: { contextIsolation: true, nodeIntegration: false } });
+  if (todo) todoWin = win; else captureWin = win;
+  win.setAlwaysOnTop(true, "screen-saver");
+  win.once("ready-to-show", () => { win.show(); win.focus(); win.webContents.executeJavaScript("window.cxFocus&&window.cxFocus()").catch(() => {}); });
+  win.on("blur", () => { /* keep open: the user may be copying text from another app */ });
+  win.on("closed", () => { if (todo) todoWin = null; else captureWin = null; });
+  win.loadURL(url.replace("/?", "/capture.html?") + (todo ? "&mode=todo" : ""));
 }
 function registerHotkeys() {
   globalShortcut.unregisterAll();
-  const cfg = readConfig(); const key = cfg.captureHotkey === undefined ? "CommandOrControl+Alt+I" : cfg.captureHotkey; if (!key) return;
-  try { if (!globalShortcut.register(key, openCapture)) console.warn("Quick-idea hotkey already taken:", key); } catch (e) { console.warn("Invalid quick-idea hotkey:", key, e.message); }
+  const cfg = readConfig(); const key = cfg.captureHotkey === undefined ? "CommandOrControl+Alt+I" : cfg.captureHotkey;
+  if (key) try { if (!globalShortcut.register(key, () => openCapture("idea"))) console.warn("Quick-idea hotkey already taken:", key); } catch (e) { console.warn("Invalid quick-idea hotkey:", key, e.message); }
+  const tkey = cfg.todoHotkey === undefined ? "CommandOrControl+Alt+Shift+T" : cfg.todoHotkey;
+  if (tkey) { try { if (!globalShortcut.register(tkey, () => openCapture("todo"))) console.warn("Quick-to-do hotkey already taken:", tkey); } catch (e) { console.warn("Invalid quick-to-do hotkey:", tkey, e.message); } }
 }
 
 /** astratera-lore://open/<workspace>/<pageId>?section=<role>&focus=0 – used by Kurator. focus=0 never steals focus. */
@@ -152,6 +157,7 @@ function buildMenu() {
         } catch (e) { dialog.showErrorBox("Import failed", String(e && e.stack || e)); }
       } },
       { label: "Quick idea…", accelerator: "CmdOrCtrl+Alt+I", registerAccelerator: false, click: () => openCapture() },
+      { label: "Quick to-do…", accelerator: "CmdOrCtrl+Alt+Shift+T", registerAccelerator: false, click: () => openCapture("todo") },
       { type: "separator" }, { role: "quit" },
     ] },
     { role: "editMenu" },

@@ -25,7 +25,7 @@ const SHOTS = process.env.CODEX_SHOTS || null;
   await page.click("[data-nav=timeline]"); await page.waitForSelector(".cx-tl-ev"); await page.waitForTimeout(300);
 
   // --- kinds are marked on the cards
-  check("player and rumor events are marked with icons and classes", (await page.$$(".cx-tl-ev.k-player")).length === 2 && (await page.$$(".cx-tl-ev.k-rumor")).length === 2 && (await page.textContent(".cx-tl-ev.k-player")).includes("👥"));
+  check("player and rumor events are marked with icons and classes", (await page.$$(".cx-tl-ev.k-player")).length === 2 && (await page.$$(".cx-tl-ev.k-rumor")).length === 2 && (await page.$$(".cx-tl-ev.k-player .cx-i")).length >= 1);
   // --- the side panel needs a playhead
   check("the side panel asks for the playhead first", (await page.textContent(".cx-tlv-side")).includes("Drag the playhead"));
   const evs = await events(); const id = (t) => evs.find((e) => e.title === t).id;

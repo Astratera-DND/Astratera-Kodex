@@ -22,7 +22,7 @@ function listPages(metas, { q = "", type = "", limit = 500 } = {}) {
       if (!terms.every((t) => hay.includes(t))) continue;
       score = nm === terms.join(" ") ? 0 : terms.every((t) => nm.startsWith(t)) || nm.startsWith(terms[0]) ? 1 : terms.every((t) => nm.includes(t)) ? 2 : 3;
     }
-    out.push({ score, row: { id: m.id, name, type: m.type || "page", kind, icon: m.icon || null, kuratorId: m.kuratorId || null, path, pathText } });
+    out.push({ score, row: { id: m.id, name, type: m.type || "page", kind, icon: m.icon && !/^:[\w-]+:$/.test(m.icon) ? m.icon : null, kuratorId: m.kuratorId || null, path, pathText } });
   }
   out.sort((a, b) => a.score - b.score || a.row.name.localeCompare(b.row.name));
   const n = Math.max(1, Math.min(5000, Number(limit) || 500));

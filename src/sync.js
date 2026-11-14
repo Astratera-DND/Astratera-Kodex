@@ -10,7 +10,7 @@ const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const { merge3 } = require("./merge3");
 const DD = require("./docDiff");
 
-const ROOT_FILES = ["codex.json", "names.json", "ideas.json", "timelines.json", "dcchecks.json", "lore.json"];
+const ROOT_FILES = ["codex.json", "names.json", "ideas.json", "timelines.json", "dcchecks.json", "lore.json", "todos.json"];
 const DERIVED = ["index.json", "index.version"];
 const DIRS = ["pages", "synced", "trash", "assets"];
 const OK_EXT = new Set(["json", "png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "mp3", "ogg", "wav", "m4a", "flac", "mp4", "webm", "pdf", "txt", "md"]); // what the server accepts
@@ -114,7 +114,7 @@ class Sync {
   /** Every change that a sync would make, with a readable name: [{ path, kind, group: "here"|"there"|"both"|"pictures", title, label, type, icon, size }]. */
   async changes() {
     const pl = await this.plan(); const out = []; const need = [];
-    const FILE = { "codex.json": "Settings & tags", "names.json": "NPC names", "ideas.json": "Ideas", "timelines.json": "Timelines", "dcchecks.json": "DC checks", "lore.json": "Culture lore" };
+    const FILE = { "codex.json": "Settings & tags", "names.json": "NPC names", "ideas.json": "Ideas", "timelines.json": "Timelines", "dcchecks.json": "DC checks", "lore.json": "Culture lore", "todos.json": "To-do lists" };
     for (const x of pl.actions) {
       const p = x.path; const pic = isAsset(p); const group = pic ? "pictures" : x.kind === "push" || x.kind === "delete-remote" ? "here" : x.kind === "pull" || x.kind === "delete-local" ? "there" : "both";
       const it = { path: p, kind: x.kind, group, title: pic ? p.replace(/^assets\/[0-9a-f]+-/, "") : FILE[p] || null, label: FILE[p] || (/^synced\//.test(p) ? "Synced block" : /^trash\//.test(p) ? "Trash" : pic ? "Picture" : "Page"), size: x.z || 0, restored: !!x.restored, recreated: !!x.recreated };

@@ -20,7 +20,7 @@ export async function openExportDialog(rootId) {
 
   async function load() {
     const r = await post("/api/export/plan", { id: rootId, options: opts });
-    if (!r.ok) { wrap.querySelector(".cx-modal").innerHTML = `<div class="cx-modal-title">Export to Kurator</div><div class="cx-dim">Could not read the page.</div><div class="cx-modal-actions"><button type="button" class="cx-btn" data-x>Close</button></div>`; wrap.querySelector("[data-x]").onclick = close; return; }
+    if (!r.ok) { wrap.querySelector(".cx-modal").innerHTML = `<div class="cx-modal-title">:kurator: Export to Kurator</div><div class="cx-dim">Could not read the page.</div><div class="cx-modal-actions"><button type="button" class="cx-btn" data-x>Close</button></div>`; wrap.querySelector("[data-x]").onclick = close; return; }
     plan = await r.json(); cfg = plan.kurator || cfg; try { live = await (await fetch("/api/kurator/live")).json(); } catch (_) { live = { running: false }; } draw();
   }
   async function ensureTimelines() { if (timelines) return; try { timelines = ((await api.timelines()).timelines || []).filter((t) => t.scale === "ordinal"); } catch (_) { timelines = []; } }
@@ -31,7 +31,7 @@ export async function openExportDialog(rootId) {
     const nLoc = picked.filter((i) => i.kind === "location").length, nEmb = picked.filter((i) => i.role === "embedded").length, nRes = picked.length - nLoc - nEmb;
     const chip = (key, label, n, on) => `<button type="button" class="cx-chip${on ? " is-on" : ""}" data-type="${esc(key)}">${esc(label)}${n != null ? ` <b>${n}</b>` : ""}</button>`;
     const t = (k) => (TYPES[k] || { label: k }).label;
-    wrap.innerHTML = `<div class="cx-modal cx-fill cx-exp"><div class="cx-modal-title">Export to Kurator</div>
+    wrap.innerHTML = `<div class="cx-modal cx-fill cx-exp"><div class="cx-modal-title">:kurator: Export to Kurator</div>
       <div><b>${esc(root.icon || "")} ${esc(root.title || "Untitled")}</b> <span class="cx-dim">${isP ? `· ${nLoc} place${nLoc === 1 ? "" : "s"} inside · ${nRes} page${nRes === 1 ? "" : "s"} present${nEmb ? ` · ${nEmb} item${nEmb === 1 ? "" : "s"} written into their page` : ""}` : isEnc ? `· ${picked.filter((i) => i.kind === "encounter").length + (plan.root.type === "encounter" ? 1 : 0)} encounter${(picked.filter((i) => i.kind === "encounter").length + (plan.root.type === "encounter" ? 1 : 0)) === 1 ? "" : "s"} · ${nRes - picked.filter((i) => i.kind === "encounter").length} NPC/page${nRes - picked.filter((i) => i.kind === "encounter").length === 1 ? "" : "s"} present · ${nLoc} place${nLoc === 1 ? "" : "s"}${nEmb ? ` · ${nEmb} item${nEmb === 1 ? "" : "s"} written into their page` : ""}` : nEmb ? `· this page only · ${nEmb} item${nEmb === 1 ? "" : "s"} written into it` : "· this page only"}</span></div>
       <div class="cx-exp-opts">${isP || isEnc ? `
         ${isP ? `<label class="cx-check"><input type="checkbox" data-opt="subPlaces"${opts.subPlaces ? " checked" : ""}/> Include the places inside (districts, venues …)</label>` : ""}
@@ -106,6 +106,6 @@ export async function openExportDialog(rootId) {
 
   /** Once Kurator has applied a push it reports which Kurator entity belongs to which page: store those links (for "Open in Kurator"). Gives up after a few minutes. */
   function watchPush(importId) { if (!importId) return; let n = 0; const tick = async () => { n++; try { const d = await (await post("/api/kurator/push-status", { importId })).json(); if (d && (d.status === "applied" || d.status === "cancelled")) return; } catch (_) { /* Kurator closed */ } if (n < 60) setTimeout(tick, 5000); }; setTimeout(tick, 4000); }
-  wrap.innerHTML = `<div class="cx-modal cx-fill cx-exp"><div class="cx-modal-title">Export to Kurator</div><div class="cx-dim">Looking at ${esc(root.title || "the page")}…</div></div>`;
+  wrap.innerHTML = `<div class="cx-modal cx-fill cx-exp"><div class="cx-modal-title">:kurator: Export to Kurator</div><div class="cx-dim">Looking at ${esc(root.title || "the page")}…</div></div>`;
   await load();
 }

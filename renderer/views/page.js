@@ -1,4 +1,5 @@
 /** One open page: cover, icon, title, type/tags/relations/properties, the editor and backlinks. Autosaves. */
+import { renderPageTodos } from "./todo.js";
 import { pageIconHtml, cx, api, askText, esc, debounce, TYPES, isPlace, CHILD_TYPE } from "../cx.js";
 import { pickPage } from "./picker.js";
 import { createEditor } from "../editor/editor.js";
@@ -9,6 +10,7 @@ import { openInKurator } from "./kuratorReview.js";
 import * as ENC from "../../src/encounters.js";
 import * as LS from "../../src/lifespan.js";
 import { docText } from "../../src/docText.js";
+import { pickIcon } from "./iconPicker.js";
 
 const SAVE_MS = 700;
 const live = new Set(); // open page views, flushed on unload
@@ -39,16 +41,18 @@ export class PageView {
     this.root.innerHTML = `<article class="cx-page${this.peek ? " is-peek" : ""}">
       <div class="cx-cover-wrap"></div>
       <div class="cx-head">
-        <div class="cx-icon-row"><button class="cx-pageicon" type="button" title="Change icon"></button><span class="cx-head-actions"><button type="button" class="cx-link" data-act="icon">Add icon</button><button type="button" class="cx-link" data-act="cover">Add cover</button></span></div>
+        <div class="cx-icon-row"><button class="cx-pageicon" type="button" data-emoji title="Change icon"></button><span class="cx-head-actions"><button type="button" class="cx-link" data-act="icon">Add icon</button><button type="button" class="cx-link" data-act="cover">Add cover</button></span></div>
         <div class="cx-title" role="textbox" aria-label="Title" data-placeholder="Untitled"></div>
         <div class="cx-meta"></div>
         <div class="cx-props" hidden></div>
       </div>
       <div class="cx-secbar" hidden></div>
+      <div class="cx-pgtodo"></div>
       <div class="cx-editor"></div>
       <div class="cx-backlinks"></div>
     </article>`;
     this.drawCover(); this.drawIcon(); this.drawTitle(); this.drawMeta();
+    if (!this.readOnly) this.todoOff = renderPageTodos(this.root.querySelector(".cx-pgtodo"), this.id); // open to-dos that link this page
     this.off = cx.on((w, d) => {
       // the same page edited in a page card elsewhere: take over its text unless I am typing here
       if (w === "pagedoc" && d && d.id === this.id && d.source !== this && this.editor && !this.dirty && !this.dead && !this.editor.isFocused) { this.editor.commands.setContent(d.doc); return; }
@@ -127,7 +131,7 @@ export class PageView {
   drawIcon() {
     const b = this.root.querySelector(".cx-pageicon"), add = this.root.querySelector("[data-act=icon]"); const icon = this.page.icon;
     b.hidden = !icon; add.hidden = !!icon; b.textContent = icon || "";
-    const edit = async () => { if (this.readOnly) return; const v = await askText("Icon (an emoji) – leave empty to remove it", "e.g. 🚀", this.page.icon || ""); if (v === null) return; this.page.icon = v.trim() || null; this.drawIcon(); this.metaChanged(); };
+    const edit = async () => { if (this.readOnly) return; const v = await pickIcon({ current: this.page.icon || "", title: "Page icon" }); if (v === null) return; this.page.icon = v || null; this.drawIcon(); this.metaChanged(); };
     b.onclick = edit; add.onclick = edit;
   }
   drawTitle() {
@@ -218,13 +222,13 @@ export class PageView {
       const chain = cx.placeChain(pg.id); const subs = cx.subPlaces(pg.id); const here = cx.residents(pg.id);
       const childType = TYPES[CHILD_TYPE[pg.type]] || TYPES.location;
       return `<div class="cx-meta-row"><span class="cx-meta-key">Part of</span><span class="cx-taglist">${chain.map(chip).join('<span class="cx-sep">›</span>') || '<span class="cx-dim">Top level</span>'}${this.readOnly ? "" : '<button type="button" class="cx-link" data-place="parent">Change…</button>'}</span></div>
-      <div class="cx-meta-row"><span class="cx-meta-key">Contains</span><span class="cx-taglist">${subs.slice(0, 14).map(chip).join("")}${subs.length > 14 ? `<span class="cx-dim">+${subs.length - 14}</span>` : ""}${this.readOnly ? "" : `<button type="button" class="cx-link" data-place="add">+ ${esc(childType.label)}</button>`}<button type="button" class="cx-link" data-place="atlas">Show in Atlas</button><button type="button" class="cx-link" data-place="export" title="Send this place with its sub-places and NPCs to Kurator">Export to Kurator…</button>${this.page.external && this.page.external.kurator ? '<button type="button" class="cx-link" data-place="kurator">Open in Kurator</button>' : ""}</span></div>
+      <div class="cx-meta-row"><span class="cx-meta-key">Contains</span><span class="cx-taglist">${subs.slice(0, 14).map(chip).join("")}${subs.length > 14 ? `<span class="cx-dim">+${subs.length - 14}</span>` : ""}${this.readOnly ? "" : `<button type="button" class="cx-link" data-place="add">+ ${esc(childType.label)}</button>`}<button type="button" class="cx-link" data-place="atlas">Show in Atlas</button><button type="button" class="cx-link" data-place="export" title="Send this place with its sub-places and NPCs to Kurator">:kurator: Export to Kurator…</button>${this.page.external && this.page.external.kurator ? '<button type="button" class="cx-link" data-place="kurator">Open in Kurator</button>' : ""}</span></div>
       ${here.length ? `<div class="cx-meta-row"><span class="cx-meta-key">Here</span><span class="cx-taglist">${here.slice(0, 14).map((p) => `<a class="cx-rel" href="#" data-id="${p.id}">${esc(p.icon || "")} ${esc(p.title || "Untitled")}</a>`).join("")}${here.length > 14 ? `<span class="cx-dim">+${here.length - 14}</span>` : ""}</span></div>` : ""}`;
     }
     if (pg.type === "battle") return `<div class="cx-meta-row"><span class="cx-meta-key">Battle</span><span class="cx-dim">Stays in Kodex – battles are not exported to Kurator.</span></div>`;
-    if (pg.type === "collection") return `<div class="cx-meta-row"><span class="cx-meta-key">Collection</span><span class="cx-taglist"><span class="cx-dim">Encounters from the library, in index order.</span><button type="button" class="cx-link" data-place="export" title="Send the collection with its encounters to Kurator">Export to Kurator…</button></span></div>`;
+    if (pg.type === "collection") return `<div class="cx-meta-row"><span class="cx-meta-key">Collection</span><span class="cx-taglist"><span class="cx-dim">Encounters from the library, in index order.</span><button type="button" class="cx-link" data-place="export" title="Send the collection with its encounters to Kurator">:kurator: Export to Kurator…</button></span></div>`;
     const rels = pg.relations || [];
-    return (pg.type === "encounter" ? this.encounterRow() : "") + `<div class="cx-meta-row"><span class="cx-meta-key">Location</span><span class="cx-taglist">${rels.map((r, i) => r.name === "Race" ? "" : `<span class="cx-rel-wrap"><a class="cx-rel" href="#" data-id="${r.id}" ${lc(cx.pageTitle(r.id) || r.title)}>📍 ${esc(cx.pageTitle(r.id) || r.title)}</a>${this.readOnly ? "" : `<button type="button" class="cx-tag-x" data-reldel="${i}" title="Remove">×</button>`}</span>`).join("")}${this.readOnly ? "" : '<button type="button" class="cx-link" data-place="rel">+ Location</button>'}<button type="button" class="cx-link" data-place="export" title="Send this page to Kurator">Export to Kurator…</button>${this.page.external && this.page.external.kurator ? '<button type="button" class="cx-link" data-place="kurator">Open in Kurator</button>' : ""}</span></div>`;
+    return (pg.type === "encounter" ? this.encounterRow() : "") + `<div class="cx-meta-row"><span class="cx-meta-key">Location</span><span class="cx-taglist">${rels.map((r, i) => r.name === "Race" ? "" : `<span class="cx-rel-wrap"><a class="cx-rel" href="#" data-id="${r.id}" ${lc(cx.pageTitle(r.id) || r.title)}>📍 ${esc(cx.pageTitle(r.id) || r.title)}</a>${this.readOnly ? "" : `<button type="button" class="cx-tag-x" data-reldel="${i}" title="Remove">×</button>`}</span>`).join("")}${this.readOnly ? "" : '<button type="button" class="cx-link" data-place="rel">+ Location</button>'}<button type="button" class="cx-link" data-place="export" title="Send this page to Kurator">:kurator: Export to Kurator…</button>${this.page.external && this.page.external.kurator ? '<button type="button" class="cx-link" data-place="kurator">Open in Kurator</button>' : ""}</span></div>`;
   }
 
   /** The default fields of a travel encounter (Environment, Danger, Time …): chips to switch on; the choices come from Settings › Encounters. */
@@ -294,6 +298,7 @@ export class PageView {
     this.save.flush && this.save.flush();
     await this.flush();
     if (this.secbar) { this.secbar.destroy(); this.secbar = null; }
+    if (this.todoOff) { this.todoOff(); this.todoOff = null; }
     if (this.editor) { this.editor.destroy(); this.editor = null; }
     this.root.innerHTML = "";
   }

@@ -76,16 +76,29 @@ function eventHits(q, limit) {
   return out.slice(0, limit).map((h) => ({ title: h.ev.title || "Untitled event", snippet: TL.fmtRange(h.tl, h.ev, cx.eventsOf(h.tl.id)) + (h.snippet ? " · " + h.snippet : ""), icon: "🕰", badge: h.tl.name, badgeColor: "purple", eventId: h.ev.id, timelineId: h.tl.id, when: TL.fmtRange(h.tl, h.ev, cx.eventsOf(h.tl.id)) }));
 }
 
-/** @param ctx { editor, page } of the currently open page (both optional) */
+/** To-dos matching the words typed (every word must occur); open ones first, then by ★ / priority. listId null = all lists. */
+function todoHits(q, listId) {
+  const words = fold(q).split(/\s+/).filter(Boolean); const t = cx.todos;
+  const plain = (i) => String(i.text || "").replace(/⟦([\w-]+)⟧/g, (m, id) => { const p = cx.pages.get(id); return "@" + (p ? p.title || "Untitled" : "page"); });
+  const where = (i) => { const l = i.list === "inbox" ? null : t.lists.find((x) => x.id === i.list); const g = l && i.group ? l.groups.find((x) => x.id === i.group) : null; return { list: l ? l.name : "Inbox", group: g ? g.name : "" }; };
+  const rows = t.items.filter((i) => (!listId || i.list === listId) && (i.list === "inbox" || t.lists.some((l) => l.id === i.list)) && (i.type !== "head") && (!words.length || words.every((w) => fold(plain(i) + " " + where(i).list + " " + where(i).group).includes(w))));
+  rows.sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (b.now ? 1 : 0) - (a.now ? 1 : 0) || (b.prio || 0) - (a.prio || 0) || a.order - b.order);
+  return rows.slice(0, 80).map((i) => { const w = where(i); const first = plain(i).split("\n")[0]; return { title: (i.done ? "✓ " : "") + (first.length > 110 ? first.slice(0, 110) + "…" : first), snippet: (listId ? "" : w.list) + (w.group ? (listId ? "" : " › ") + w.group : ""), icon: i.done ? "☑️" : i.now ? "★" : "☐", badge: i.type === "decision" ? "decision" : (i.prio > 0 ? "▲".repeat(i.prio) : i.prio < 0 ? "▼".repeat(-i.prio) : ""), badgeColor: i.prio > 0 ? "orange" : "gray", todoId: i.id }; });
+}
+
+/** @param ctx { editor, page, todo } of the currently open page (all optional) */
 export function openSearch(ctx, start = "wide") {
   if (overlay) { if (start === "page") overlay.goto("page"); else overlay.cycle(); return; }
+  const td = ctx.todo || null; // in the To-do view Ctrl+F searches the to-dos: first "this list", pressed again "all to-dos"
   const meta = ctx.pageId ? cx.pages.get(ctx.pageId) : null;
   const scopes = [];
-  if (ctx.editor) scopes.push({ id: "page", label: "This page" });
+  if (td) { if (td.listName) scopes.push({ id: "tlist", label: "This list · " + td.listName }); scopes.push({ id: "tall", label: "All to-dos" }); }
+  else if (ctx.editor) scopes.push({ id: "page", label: "This page" });
   if (meta && meta.type && meta.type !== "page") scopes.push({ id: "type", label: (TYPES[meta.type] || { label: meta.type }).label + " pages", type: meta.type });
   scopes.push({ id: "all", label: "Everything" });
   scopes.push({ id: "events", label: "Timeline events" });
-  let si = start === "page" ? 0 : scopes.findIndex((x) => x.id !== "page"), items = [], idx = 0, seq = 0; if (si < 0) si = 0;
+  const own = (x) => x.id === "page" || x.id === "tlist" || x.id === "tall"; // scopes of Ctrl+F; Ctrl+K starts at the wide ones
+  let si = start === "page" ? 0 : scopes.findIndex((x) => !own(x)), items = [], idx = 0, seq = 0; if (si < 0) si = 0;
 
   const wrap = document.createElement("div"); wrap.className = "cx-search-wrap";
   wrap.innerHTML = `<div class="cx-search"><div class="cx-search-top"><input class="cx-search-input" placeholder="Search…" autocomplete="off"/></div><div class="cx-search-scopes"></div><div class="cx-search-list"></div><div class="cx-search-foot">Ctrl+K again: next scope · Ctrl+F: this page · ↑↓ select · Enter open · Ctrl+Enter new tab · Esc close</div></div>`;
@@ -101,7 +114,9 @@ export function openSearch(ctx, start = "wide") {
   };
   const run = async () => {
     drawScopes(); const my = ++seq; const s = scopes[si]; const q = input.value.trim(); idx = 0;
-    if (s.id === "page") {
+    if (s.id === "tlist" || s.id === "tall") {
+      items = todoHits(q, s.id === "tlist" ? td.listId : null);
+    } else if (s.id === "page") {
       const out = outlineOf(ctx.editor); const f = fold(q);
       items = (q ? out.filter((o) => fold(o.text).includes(f)) : out.filter((o) => o.isOutline)).slice(0, 80).map((o) => ({ title: o.text.length > 90 ? o.text.slice(0, 90) + "…" : o.text, depth: q ? 0 : o.depth, icon: o.role ? cx.role(o.role).icon : o.kind === "text" ? "¶" : o.kind === "toggle" ? "▸" : o.kind.toUpperCase(), pos: o.pos }));
     } else if (s.id === "events") {
@@ -118,7 +133,8 @@ export function openSearch(ctx, start = "wide") {
   };
   const close = () => { wrap.remove(); overlay = null; if (ctx.editor && !ctx.editor.isDestroyed) ctx.editor.commands.focus(); };
   const pick = (i, newTab) => {
-    const it = items[i]; if (!it) return; close();
+    const it = items[i]; if (!it) return; if (!it.todoId) close();
+    if (it.todoId) { close(); cx.revealTodo(it.todoId); return; }
     if (it.eventId) { cx.openPage("timeline:" + it.timelineId, { newTab }); setTimeout(() => openEventEditor({ id: it.eventId }), 250); }
     else if (it.id) cx.openPage(it.id, { newTab }); else if (ctx.editor) jumpTo(ctx.editor, it.pos);
   };
@@ -131,6 +147,6 @@ export function openSearch(ctx, start = "wide") {
     else if (e.key === "Enter") { e.preventDefault(); pick(idx, e.ctrlKey || e.metaKey); }
     else if (e.key === "Tab") { e.preventDefault(); overlay.cycle(e.shiftKey ? -1 : 1); }
   });
-  overlay = { cycle: (d = 1) => { const ring = scopes.filter((x) => x.id !== "events"); const cur = scopes[si].id === "events" ? ring.length - 1 : ring.findIndex((x) => x.id === scopes[si].id); si = scopes.indexOf(ring[(cur + d + ring.length) % ring.length]); run(); input.focus(); }, goto: (id) => { const i = scopes.findIndex((x) => x.id === id); si = i >= 0 ? i : 0; run(); input.focus(); } };
+  overlay = { cycle: (d = 1) => { const ring = scopes.filter((x) => x.id !== "events"); const cur = scopes[si].id === "events" ? ring.length - 1 : ring.findIndex((x) => x.id === scopes[si].id); si = scopes.indexOf(ring[(cur + d + ring.length) % ring.length]); run(); input.focus(); }, goto: (id) => { if (td && id === "page") { const cur = scopes[si].id; const nx = scopes.findIndex((x) => x.id === (cur === "tlist" ? "tall" : td.listName ? "tlist" : "tall")); si = nx >= 0 ? nx : 0; } else { const i = scopes.findIndex((x) => x.id === id); si = i >= 0 ? i : 0; } run(); input.focus(); } };
   run(); input.focus();
 }

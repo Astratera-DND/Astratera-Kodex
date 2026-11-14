@@ -2,6 +2,7 @@
 import { presentHere } from "../src/places.js";
 import { mergeRoles, templateFor } from "../src/editor/roles.js";
 import * as TL from "../src/timeline.js";
+import * as TD from "../src/todos.js";
 
 async function call(method, url, body, raw) {
   const res = await fetch(url, { method, headers: body && !raw ? { "Content-Type": "application/json" } : undefined, body: raw ? body : body ? JSON.stringify(body) : undefined });
@@ -40,6 +41,10 @@ export const api = {
   deleteDcCheck: (id) => call("DELETE", "/api/dcchecks/" + id),
   workspaces: () => call("GET", "/api/workspaces"),
   workspaceAct: (act, body) => call("POST", "/api/workspaces/" + act, body || {}),
+  todoGet: () => call("GET", "/api/todos"),
+  todoOps: (ops) => call("POST", "/api/todos/ops", { ops }),
+  pageTasks: () => call("GET", "/api/todos/pagetasks"),
+  setPageTask: (pageId, key, checked) => call("POST", "/api/todos/pagetask", { pageId, key, checked }),
   ideas: () => call("GET", "/api/ideas"),
   addIdea: (content, pageId = null, kind = "idea", source = null, group = "") => call("POST", "/api/ideas", { ...(typeof content === "string" ? { text: content } : { doc: content }), pageId, kind, source, group }),
   renameIdeaGroup: (from, to) => call("POST", "/api/ideas/rename-group", { from, to }),
@@ -216,6 +221,19 @@ export const cx = {
   },
   /** Pages that show a block (from the page index). */
   syncedUsers(id) { return [...this.pages.values()].filter((m) => (m.synced || []).includes(id)); },
+  // ---- to-do lists (state mirrors todos.json). Changes are applied here first (the same code as on the server) and sent in order; the poll re-reads when nothing is in flight.
+  todos: { ...TD.normalize(null), loaded: false },
+  _todoSending: 0, _todoQueue: Promise.resolve(),
+  async refreshTodos() {
+    if (this._todoSending) return; let d; try { d = await api.todoGet(); } catch (e) { return; } if (this._todoSending) return;
+    d.loaded = true; if (!this.todos.loaded || JSON.stringify({ ...d, loaded: 0 }) !== JSON.stringify({ ...this.todos, loaded: 0 })) { this.todos = d; this.emit("todos"); }
+  },
+  /** Apply operations (src/todos.js applyOps) now, save them in the background. Returns when saved. */
+  todoOps(ops) {
+    TD.applyOps(this.todos, ops); this.emit("todos"); this._todoSending++;
+    this._todoQueue = this._todoQueue.then(() => api.todoOps(ops)).catch(() => { this.toast("A to-do change could not be saved"); }).then(() => { this._todoSending--; });
+    return this._todoQueue;
+  },
   // ---- NPC names (state mirrors names.json)
   names: [],
   folkPages() { return [...this.pages.values()].filter((m) => m.type === "folk").sort((a, b) => String(a.title).localeCompare(String(b.title))); },
@@ -324,7 +342,7 @@ export function askChoice({ title, body = "", choices = [] } = {}) {
 export const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 /** What stands for a page next to its name (mentions, lists, cards, pickers): its emoji; without one its cover image as a small thumbnail; without either the default page icon. Returns HTML. */
 export function pageIconHtml(p) {
-  if (p && p.icon) return esc(p.icon);
+  if (p && p.icon) return `<span data-emoji>${esc(p.icon)}</span>`;
   if (p && p.cover && p.cover.src) return `<span class="cx-thumb cx-thumb-ico" style="background-image:url('${esc(cx.assetUrl(p.cover.src))}');background-position:center ${p.cover.posY != null ? Number(p.cover.posY) || 0 : 50}%"></span>`;
   return "📄";
 }

@@ -225,6 +225,72 @@ A **DC check** is a workspace-level object (`dcchecks.json`) in exactly the shap
 - **Resolve fix:** a name that belongs to several pages (two *Iron Faith*) used to be skipped silently – Alt+R now asks which page you mean, and the toast lists names that were not linked. Titles with non-breaking or double spaces match too.
 - **App icon:** the Kodex icon is used for the window, the taskbar, the sidebar header and the browser tab.
 
+## v0.38.0 – pinned session note, icon picker, Ctrl+F in To-do
+
+- **Pinned note** – pin one to-do list **or one group** to the top bar: *⋯ on a list › 📌 Pin to the top bar* (the same entry is in the group menu; the Inbox can be pinned too). A small chip shows its name, the number of open items and the newest one. A click on the chip or **Alt+P** unfolds a panel with the whole content (groups as sections), an add box and a place selector for the groups; **Esc** or a click elsewhere folds it again. Tick items, click one to edit it in place (same editor as the list), ▲ / ▼ raise or lower it, "Show done" brings back what you ticked. In the add box **Enter** adds, **Shift+Enter** starts a new line, `!`/`!!`/`!!!` at the end raise the priority, `@` links a page. Only one thing is pinned at a time; the pin is kept in the browser. Unpin from the panel or the menu.
+- **Icon picker** for page icons, list icons, template icons and work-kind icons (replaces typing an emoji). *Emoji* tab: search by English words (`dragon`, `ship`), categories, recently used, or paste any emoji (a single pasted emoji is taken at once). *Kodex icons* tab: the line icons of the interface (about 170, e.g. `sword`, `castle`, `planet`, `skull`), stored as `:name:` and drawn in the Kodex style (page icons stay emoji unless you pick one). Kurator's page list ignores `:name:` icons. Emoji data: `emojibase-data` (MIT, Unicode ≤ 13.1, no flags / skin tones) → `renderer/emojiset.json` via `scripts/gen-emoji.js`; icon list `renderer/iconmap.json` `extra` + `scripts/gen-icons.js`.
+- **Ctrl+F in the To-do page** searches to-dos: once = the list you are looking at, pressed again = all to-dos; picking a hit opens its list and flashes the item.
+- **Quick to-do: Enter always asks "where"** first (the place you used last – or the Inbox – is highlighted, Enter again saves, or type a few letters). Alt+1…5, chip click and Ctrl+Enter work as before. (This replaces the v0.37 behaviour where Enter saved straight away.)
+
+## v0.37.0 – quick to-do, moving groups, "By kind" options
+
+- **Quick to-do** (**Alt+T** in the app; in the desktop app also **Ctrl+Alt+Shift+T** from anywhere, in its own small always-on-top window – change it with `todoHotkey` in `config.json`, `""` turns it off). Type the thought first. The line under the box shows where it goes (Inbox, or "Session 14 prep › Music"). **Enter** saves and keeps the box open for the next one (same place), **Shift+Enter** is a new line, **Ctrl+Enter** saves and closes, **Esc** closes.
+- Choosing the place: **Tab** opens a search over every list, group and sub-group – a few letters of each part are enough (`s14 mu`), places you use a lot come first. The last five places are chips: **Alt+1…5** or click. The last place stays selected for 30 minutes, then the Inbox is the default again; opened from the To-do view it starts in the list you look at.
+- **`!`, `!!`, `!!!`** at the end of the text raise the priority by that many steps (shown live as ▲ in the box). A trailing `?` is an open decision, a trailing `:` a header, pasting several lines makes one to-do per line. Press **Alt+T again** to link the page that is open in Kodex.
+- **Move groups of a list** by dragging the group header: onto the middle of another group = nested inside it, onto its upper / lower edge = before / after it, onto "＋ Group" = back to the top level. The items and sub-groups go along. **Group menu › Colour…** colours a group freely (sub-groups follow their parent unless they have their own); the template editor has the same colour row under the outline, and lists made from a template get the colours.
+- **By kind** got a bar of options (kept in the browser): *Group by* **Kind / List / Nothing – by priority** (one list ordered by ★ and priority whatever the kind); *Only* **▲ high priority**, **★ now**, **⚡ quick**, **📅 due within 7 days**; *Include* **Later**, **Inbox** and a picker for which kinds to show. **Reset** clears it.
+- Template editor: clicking in the outline no longer scrolls the view back to the top.
+- Fix: the capture window keeps its `?mode=` parameter when the server sets the access cookie.
+
+## v0.36.0 – priority steps for to-dos
+
+- Every to-do can be **raised or lowered in steps** (three up, three down, normal in the middle) – no need to compare it with the rest of the list, just "this should be higher". Hover an item and press **▲ / ▼**, or press **Alt+↑ / Alt+↓** while editing it (Alt+Shift+↑/↓ jumps to the top / bottom step). The row shows ▲▲ (orange) or ▼ (blue) and lights up where it lands.
+- A group always reads top to bottom as "what to do first": ★ (now) first, then the raised steps, then normal, then lowered; items of equal step keep your own order. Headers stay where they are and split a list into stretches; indented items stay under their parent. **Later** stays folded away, as before – ★ and Later are the two extremes outside the steps.
+- Dragging an item next to another one takes over that item's step. **Pick one for me** favours higher steps; **By kind** sorts by ★ / step too.
+- Stored as `prio` (−3…3) on the item; normal items store nothing.
+
+## v0.35.0 – multiline, formatted to-dos
+
+- A to-do can have several lines: **Shift+Enter** starts a new line inside it, **Enter** still finishes it and opens the next one (Ctrl+Enter ticks it). While you edit, an item is the same compact editor as ideas and pages: **bold / italic / colours / links, bullet and numbered lists, toggles, `/` blocks, `@` page links**. Inside a list, Enter continues the list (Enter twice leaves it).
+- Shift+Enter in an "Add a to-do…" row creates the item and continues on its second line. Arrow up / down at the first / last line move to the neighbouring item. Pasting several lines still turns them into several items.
+- Items that are just one plain line stay plain text (`text`); everything else is saved as a small document (`doc`) next to a plain-text version (search, the page panel, "By kind"). Page mentions inside a document link the to-do to that page like before.
+- Template editor: double-clicking a group now really renames it (the first click re-drew the tree, so the browser never saw a double-click).
+- Icons: NPC names = person, DC checks = d20, encounter Collections = route (the die is only for DC checks; 🎲 elsewhere is now a die), Timeline = an arrow from left to right with ticks (`:time-line:`).
+
+## v0.34.0 – template outline editor
+
+- The groups of a template are now an outline (tree): click to select, Ctrl/Shift-click for several, double-click to rename. **＋ Add** adds a sub-group to the selected group (nothing selected = a top-level group); after naming it the parent stays selected, so pressing Add again makes the next sibling.
+- Drag a group onto another to nest it, onto the upper / lower edge of a row to put it before / after. Tab / Shift+Tab indent and outdent.
+- Copy / Paste (buttons or Ctrl+C / Ctrl+V) copy several groups with everything inside into another group (or another template), same names, new ids. Delete asks when sub-groups would go.
+- Work kind and "leave out by default when creating a list" are set for the selection in the panel below the tree (no more pull-downs per row). New list dialog starts such groups unticked.
+
+## v0.33.0 – icons instead of emoji
+
+- The interface uses an icon set (Tabler Icons, MIT, restyled: thin sharp strokes, cyan gradient from `--icon-1` / `--icon-2`). Sidebar icons follow the text colour; colours that are already set (work kinds, lists, section roles) are kept.
+- Emoji written in UI strings are swapped automatically (`renderer/icons.js`, table in `renderer/iconmap.json`); `:name:` shortcodes work too (`:kurator:` = the Kurator app icon, `:d20:` = a custom D20). Text in the editor, inputs and a page's own emoji icon are never touched.
+- Big icons (`icoBig`) get a soft light at the lower edge of the lines. Add icons: edit `iconmap.json`, run `node scripts/gen-icons.js <tabler>/icons/outline`.
+- `THIRD-PARTY-LICENSES.md` holds the Tabler licence.
+
+## v0.32.0 – nested sub-groups
+
+- Template editor shows the groups as a tree: ＋ adds a sub-group inside any group (up to 5 levels), ↑ ↓ reorder, ✕ removes a group with everything in it. A sub-group without its own work kind takes its parent's.
+- New list dialog shows the tree as a nested checklist; unticking a group leaves out everything below it. "＋" on a group inside a list adds a sub-group at any level.
+- Deleting a group in a list moves its items and sub-groups one level up (sub-groups no longer lose their items).
+
+## v0.31.1 – template editor fixes
+
+- Template editor: any number of sub-groups per group (one field each, ＋ / ✕); edits are saved while typing.
+- Fix: editing several groups of a template in a row lost the earlier edits (the editor worked on a stale copy), so "New list" showed the old default groups.
+
+## v0.31.0 – to-do lists
+
+- New **To-do** view (sidebar) with an Inbox and any number of lists. A list is a goal with a finish line: it follows a **session date** (or its own date) and archives itself only when its last open task is ticked.
+- **Templates** (Session prep, Dev, World building, Crafting, Quick) with optional groups and sub-groups; build and edit your own, plus the **work kinds** (lore, music, SFX …) that colour each group.
+- Type fast: Enter = next, Tab = indent, `@` = link a page, trailing `?` = open decision, trailing `:` = header. Paste a messy list and it becomes items.
+- Focus mode (★ now), Quick wins, later-fold, "show more" — less overwhelm.
+- **Calendar** in the top bar: days until the next session, to-do days, session dates (purple). On start, lists past their date ask "Have you done that?".
+- To-dos that link a page show up on that page; checkboxes written in pages are collected under "Checkboxes in pages".
+
 ## v0.30.0 – block links, remove formatting, exe build
 
 - **Remove formatting:** the `T×` button in the selection toolbar turns the selection back into plain text.

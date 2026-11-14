@@ -19,7 +19,7 @@ header('Cache-Control: no-store');
 /** Is this a file the sync may touch? */
 function sync_wanted(string $rel): bool {
     if (kodex_path($rel) === null) return false;
-    if (in_array($rel, ['codex.json', 'names.json', 'ideas.json', 'timelines.json', 'dcchecks.json', 'lore.json', 'index.json', 'index.version'], true)) return true;
+    if (in_array($rel, ['codex.json', 'names.json', 'ideas.json', 'timelines.json', 'dcchecks.json', 'lore.json', 'todos.json', 'index.json', 'index.version'], true)) return true;
     return (bool)preg_match('#^(pages|synced|trash|assets)/[^/]+$#', $rel);
 }
 function sync_hash(string $file, string $rel): string {
@@ -52,7 +52,7 @@ if ($op === 'ping') sync_json(['ok' => true, 'api' => 1, 'campaign' => kodex_ws(
 
 if ($op === 'manifest') {
     $root = kodex_root(); $files = [];
-    foreach (['codex.json', 'names.json', 'ideas.json', 'timelines.json', 'dcchecks.json', 'lore.json', 'index.json', 'index.version'] as $r) { $f = "$root/$r"; if (is_file($f)) $files[$r] = ['h' => sync_hash($f, $r), 'z' => filesize($f)]; }
+    foreach (['codex.json', 'names.json', 'ideas.json', 'timelines.json', 'dcchecks.json', 'lore.json', 'todos.json', 'index.json', 'index.version'] as $r) { $f = "$root/$r"; if (is_file($f)) $files[$r] = ['h' => sync_hash($f, $r), 'z' => filesize($f)]; }
     foreach (['pages', 'synced', 'trash', 'assets'] as $d) {
         if (!is_dir("$root/$d")) continue;
         foreach (scandir("$root/$d") ?: [] as $n) { $rel = "$d/$n"; $f = "$root/$rel"; if ($n[0] === '.' || !is_file($f) || !sync_wanted($rel) || substr($n, -5) === '.part' || substr($n, -4) === '.tmp') continue; $files[$rel] = ['h' => sync_hash($f, $rel), 'z' => filesize($f)]; }

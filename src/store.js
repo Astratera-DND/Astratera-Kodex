@@ -11,6 +11,7 @@
  *   <workspace>/ideas.json          ideas inbox (rich text)
  *   <workspace>/lore.json           culture lore the DM marked in Culture sections
  *   <workspace>/timelines.json      timelines (campaign, universe history, …): tracks + events
+ *   <workspace>/todos.json          to-do lists, templates, work kinds, session dates (see src/todos.js)
  *
  * Writes are atomic (temp file + rename), so a crash mid-write cannot corrupt a page.
  * Used by the Electron main process and by the dev server, so both behave the same.
@@ -26,6 +27,7 @@ const TL = require("./timeline");
 const LORE = require("./lore");
 const XL = require("./xlink");
 const ENC = require("./encounters");
+const TODO = require("./todos");
 
 // idea = something to think about, session = remember during this session, later = bring up in a later session
 const IDEA_KINDS = ["idea", "session", "later"];
@@ -253,6 +255,18 @@ class Workspace {
       }
     }
   }
+
+  // ---- to-do lists: todos.json (see src/todos.js). A missing file = the default work kinds and templates (written with the first change).
+  todos() { if (!this._todos) this._todos = TODO.normalize(readJson(this.p("todos.json"), null)); return this._todos; }
+  _saveTodos() { const f = this.p("todos.json"); if (fs.existsSync(f)) this._snapshot("todos", f, { everyMs: 5 * 60 * 1000, keep: 20 }); writeAtomic(f, JSON.stringify(this._todos, null, 1)); }
+  /** Apply a list of operations (src/todos.js applyOps) and save once. Returns the whole document. */
+  todoOps(ops) { const d = this.todos(); TODO.applyOps(d, Array.isArray(ops) ? ops : []); this._saveTodos(); return d; }
+  /** The to-do checkboxes written in pages: [{ id, title, tasks: [{ key, text, checked }] }] (only pages that have any). */
+  pageTasks() {
+    const out = []; for (const m of this.listPages()) { if (m.kind === "database") continue; const pg = this.getPage(m.id); if (!pg) continue; const tasks = TODO.pageTasks(pg.doc); if (tasks.length) out.push({ id: m.id, title: m.title || "Untitled", type: m.type, tasks }); }
+    return out;
+  }
+  setPageTask(pageId, key, checked) { const pg = this.getPage(pageId); if (!pg || !TODO.setPageTask(pg.doc, key, checked)) return false; pg.updatedAt = new Date().toISOString(); this.savePage(pg); return true; }
 
   // ---- NPC names: names.json = { version, names: [{ id, name, folk: pageId|"", note, used, usedOn: pageId|null, createdAt }] }. `folk` = a page of type Folk ("" = unsorted).
   names() { if (!this._names) { const l = readJson(this.p("names.json"), {}); this._names = Array.isArray(l.names) ? l.names : []; } return this._names; }

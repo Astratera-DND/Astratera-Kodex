@@ -1,5 +1,6 @@
 const APP_ICON = (() => { const l = document.querySelector('link[rel="icon"]'); return l ? l.href : ""; })(); // the app icon (same file as the favicon; works in the desktop app and on the website)
 /** Astratera Kodex: app shell. Sidebar, tabs (with history), home / type browsers, peek panel, global shortcuts. */
+import { startIconizer } from "./icons.js";
 import { pageIconHtml, cx, api, esc, askText, confirmBox, TYPES, isPlace, ENCOUNTER_TYPES } from "./cx.js";
 import { createEncounter, createBattle, createCollection } from "./views/encounterNew.js";
 import { pickPage } from "./views/picker.js";
@@ -23,7 +24,12 @@ import { renderNamesView, openNamePicker, pageFolk } from "./views/names.js";
 import { renderDcChecksView } from "./views/dcChecksView.js";
 import { resolveSelection } from "./editor/resolve.js";
 import { mountCapture } from "./views/capture.js";
+import { mountTodoCapture } from "./views/todoCapture.js";
 import { openExportDialog } from "./views/export.js";
+import { renderTodoView } from "./views/todo.js";
+import { openCalendar, reviewDue } from "./views/todoDialogs.js";
+import { mountTodoPin } from "./views/todoPin.js";
+import * as TD from "../src/todos.js";
 import { openKuratorReview, startKuratorWatch, importKuratorFile } from "./views/kuratorReview.js";
 
 const $ = (s) => document.querySelector(s);
@@ -48,6 +54,7 @@ function titleOf(l) {
   if (l === "ideas") return "Ideas";
   if (l === "names") return "NPC names";
   if (l === "dcchecks") return "DC checks";
+  if (l === "todo" || l.startsWith("todo:")) { const t = l.startsWith("todo:") && cx.todos.lists.find((x) => x.id === l.slice(5)); return t ? "To-do · " + t.name : "To-do"; }
   if (l === "trash") return "Trash";
   if (l === "lore" || l.startsWith("lore:")) return "Culture lore";
   if (l === "synced") return "Synced blocks";
@@ -57,11 +64,11 @@ function titleOf(l) {
   if (l.startsWith("type:")) return ((TYPES[l.slice(5)] || {}).label || l.slice(5)) + " list";
   return cx.pageTitle(l) || "Untitled";
 }
-function iconOf(l) { if (l.startsWith("encounters:")) return (ENC_VIEWS[l.slice(11)] || {}).icon || "🧭"; if (l === "home") return "🏠"; if (l === "ideas") return "💡"; if (l === "names") return "🏷"; if (l === "dcchecks") return "🎯"; if (l === "lore" || l.startsWith("lore:")) return "📚"; if (l === "trash") return "🗑"; if (l === "synced") return "🔗"; if (l === "timeline" || l.startsWith("timeline:")) return "🕰"; if (l === "atlas" || l.startsWith("atlas:")) return "🪐"; if (l.startsWith("type:")) return "▦"; const m = cx.pages.get(l); return (m && m.icon) || "📄"; }
+function iconOf(l) { if (l.startsWith("encounters:")) return (ENC_VIEWS[l.slice(11)] || {}).icon || "🧭"; if (l === "home") return "🏠"; if (l === "ideas") return "💡"; if (l === "names") return ":user:"; if (l === "dcchecks") return ":d20:"; if (l === "todo" || l.startsWith("todo:")) return "☑️"; if (l === "lore" || l.startsWith("lore:")) return "📚"; if (l === "trash") return "🗑"; if (l === "synced") return "🔗"; if (l === "timeline" || l.startsWith("timeline:")) return ":time-line:"; if (l === "atlas" || l.startsWith("atlas:")) return "🪐"; if (l.startsWith("type:")) return "▦"; const m = cx.pages.get(l); return (m && m.icon) || "📄"; }
 
 function drawTabs() {
   const box = $("#tabs");
-  box.innerHTML = tabs.map((t, i) => `<div class="cx-tab${i === active ? " is-active" : ""}" data-i="${i}" title="${esc(titleOf(loc(t)))}"><span class="cx-tab-ico">${esc(iconOf(loc(t)))}</span><span class="cx-tab-title">${esc(titleOf(loc(t)))}</span><button type="button" class="cx-tab-x" data-x="${i}" title="Close tab (Ctrl+W)">×</button></div>`).join("");
+  box.innerHTML = tabs.map((t, i) => `<div class="cx-tab${i === active ? " is-active" : ""}" data-i="${i}" title="${esc(titleOf(loc(t)))}"><span class="cx-tab-ico"${(cx.pages.get(loc(t)) || {}).icon ? " data-emoji" : ""}>${esc(iconOf(loc(t)))}</span><span class="cx-tab-title">${esc(titleOf(loc(t)))}</span><button type="button" class="cx-tab-x" data-x="${i}" title="Close tab (Ctrl+W)">×</button></div>`).join("");
   box.querySelectorAll(".cx-tab").forEach((n) => {
     n.addEventListener("mousedown", (e) => { if (e.button === 1) { e.preventDefault(); closeTab(Number(n.dataset.i)); } });
     n.addEventListener("click", (e) => { if (e.target.closest(".cx-tab-x")) return; switchTab(Number(n.dataset.i)); });
@@ -81,6 +88,7 @@ async function show() {
   else if (l === "ideas") cleanup = renderIdeasView(content);
   else if (l === "names") cleanup = renderNamesView(content);
   else if (l === "dcchecks") cleanup = renderDcChecksView(content);
+  else if (l === "todo" || l.startsWith("todo:")) cleanup = renderTodoView(content, { sel: l.startsWith("todo:") ? l.slice(5) : null });
   else if (l === "lore" || l.startsWith("lore:")) cleanup = renderLoreView(content, { focus: l.startsWith("lore:") ? l.slice(5) : null });
   else if (l === "trash") cleanup = renderTrashView(content);
   else if (l === "synced") cleanup = renderSyncedManager(content);
@@ -120,7 +128,7 @@ function renderHome(box) {
     <div class="cx-home-sub">${cx.pages.size} pages</div>
     <div class="cx-home-tiles">${Object.keys(TYPES).filter((k) => counts[k] && !ENCOUNTER_TYPES.includes(k)).map((k) => `<a href="#" class="cx-tile" data-type="${k}"><span class="cx-tag cx-tag-${TYPES[k].color}">${esc(TYPES[k].label)}</span><span class="cx-tile-n">${counts[k]}</span></a>`).join("")}</div>
     <h2>Recently edited</h2><div class="cx-backlinks-list">${recent.map((p) => `<a href="#" data-id="${p.id}">${pageIconHtml(p)} ${esc(p.title || "Untitled")}<span class="cx-tag cx-tag-${(TYPES[p.type] || TYPES.page).color}">${esc((TYPES[p.type] || TYPES.page).label)}</span></a>`).join("")}</div></div>`;
-  const tools = document.createElement("div"); tools.className = "cx-home-tools"; tools.innerHTML = `<h2>Tools</h2><div class="cx-tool"><div><b>Detect sections</b><div class="cx-dim">Top-level toggles titled “Visuell”, “Historie”, “Geheim”, “Dialog” … become sections with a role, so they can be found, folded and deep-linked. Only adds the role; nothing else changes. A backup snapshot is kept per page.</div></div><button type="button" class="cx-btn" data-tool="detect">Preview…</button></div><div class="cx-tool"><div><b>Convert old stats to stat blocks</b><div class="cx-dim">Stats sections that only hold text (a pasted D&amp;D Beyond block, notes from a book) become real stat blocks. Sections that already have a stat block, and text that does not read like a stat block, are left alone. A backup snapshot is kept per page.</div></div><button type="button" class="cx-btn" data-tool="stats">Preview…</button></div><div class="cx-tool"><div><b>Tag by location</b><div class="cx-dim">Gives every place, and every NPC / monster / item located in a place, a tag with the name of its location (the top place of its chain, or its own place). Optional: the type pages can also group by <i>Location (nested)</i> without any tags. A backup snapshot is kept per page.</div></div><button type="button" class="cx-btn" data-tool="tagloc">Preview…</button></div><div class="cx-tool"><div><b>Export to Kurator</b><div class="cx-dim">Pick a place: it is sent together with the places inside it and the NPCs located there (sections, stat blocks, pictures). Timeline milestones as checkpoints are optional and off by default.</div></div><button type="button" class="cx-btn" data-tool="export">Choose a place…</button></div><div class="cx-tool"><div><b>Import from Kurator</b><div class="cx-dim">Open a package file Kurator wrote. You review every change (Kodex ⇄ Kurator side by side) before anything is written; nothing is deleted. Packages that Kurator pushes while Kodex is open (or drops into your return folder) show up in the sidebar.</div></div><button type="button" class="cx-btn" data-tool="kfile">Choose a file…</button></div>`;
+  const tools = document.createElement("div"); tools.className = "cx-home-tools"; tools.innerHTML = `<h2>Tools</h2><div class="cx-tool"><div><b>Detect sections</b><div class="cx-dim">Top-level toggles titled “Visuell”, “Historie”, “Geheim”, “Dialog” … become sections with a role, so they can be found, folded and deep-linked. Only adds the role; nothing else changes. A backup snapshot is kept per page.</div></div><button type="button" class="cx-btn" data-tool="detect">Preview…</button></div><div class="cx-tool"><div><b>Convert old stats to stat blocks</b><div class="cx-dim">Stats sections that only hold text (a pasted D&amp;D Beyond block, notes from a book) become real stat blocks. Sections that already have a stat block, and text that does not read like a stat block, are left alone. A backup snapshot is kept per page.</div></div><button type="button" class="cx-btn" data-tool="stats">Preview…</button></div><div class="cx-tool"><div><b>Tag by location</b><div class="cx-dim">Gives every place, and every NPC / monster / item located in a place, a tag with the name of its location (the top place of its chain, or its own place). Optional: the type pages can also group by <i>Location (nested)</i> without any tags. A backup snapshot is kept per page.</div></div><button type="button" class="cx-btn" data-tool="tagloc">Preview…</button></div><div class="cx-tool"><div><b>:kurator: Export to Kurator</b><div class="cx-dim">Pick a place: it is sent together with the places inside it and the NPCs located there (sections, stat blocks, pictures). Timeline milestones as checkpoints are optional and off by default.</div></div><button type="button" class="cx-btn" data-tool="export">Choose a place…</button></div><div class="cx-tool"><div><b>:kurator: Import from Kurator</b><div class="cx-dim">Open a package file Kurator wrote. You review every change (Kodex ⇄ Kurator side by side) before anything is written; nothing is deleted. Packages that Kurator pushes while Kodex is open (or drops into your return folder) show up in the sidebar.</div></div><button type="button" class="cx-btn" data-tool="kfile">Choose a file…</button></div>`;
   box.querySelector(".cx-home").appendChild(tools);
   tools.querySelector("[data-tool=detect]").onclick = () => detectSectionsDialog();
   tools.querySelector("[data-tool=stats]").onclick = () => convertStatsDialog();
@@ -185,7 +193,7 @@ async function tagLocationsDialog() {
 const ENC_VIEWS = {
   battle: { title: "Battle", icon: "⚔", type: "battle", blurb: "Fights you prepare: add creatures from the Monster / NPC pages (or a preset), see XP and difficulty. Battles stay in Kodex – they are not exported to Kurator.", newLabel: "New battle", make: createBattle },
   library: { title: "Traveling · Library", icon: "🧭", type: "encounter", blurb: "Every travelling encounter you have written. Group by tag, search, switch the view. Collections pick encounters from here.", newLabel: "New encounter", make: createEncounter },
-  collections: { title: "Traveling · Collections", icon: "🎲", type: "collection", blurb: "A collection is a set of library encounters in index order – for one journey or session. The die follows from the number of encounters.", newLabel: "New collection", make: createCollection },
+  collections: { title: "Traveling · Collections", icon: ":route:", type: "collection", blurb: "A collection is a set of library encounters in index order – for one journey or session. The die follows from the number of encounters.", newLabel: "New collection", make: createCollection },
 };
 function renderEncounterView(box, which) {
   const v = ENC_VIEWS[which] || ENC_VIEWS.library; const key = ENC_VIEWS[which] ? which : "library";
@@ -286,16 +294,17 @@ function drawSidebar() {
     <button type="button" class="cx-side-item" data-nav="search">⌕ Search <kbd>Ctrl K</kbd></button>
     <button type="button" class="cx-side-item${cur === "home" ? " is-active" : ""}" data-nav="home">🏠 Home</button>
     <button type="button" class="cx-side-item${cur === "atlas" || cur.startsWith("atlas:") ? " is-active" : ""}" data-nav="atlas">🪐 Atlas</button>
-    <button type="button" class="cx-side-item${cur === "timeline" || cur.startsWith("timeline:") ? " is-active" : ""}" data-nav="timeline">🕰 Timeline</button>
+    <button type="button" class="cx-side-item${cur === "timeline" || cur.startsWith("timeline:") ? " is-active" : ""}" data-nav="timeline">:time-line: Timeline</button>
     <button type="button" class="cx-side-item${cur === "lore" || cur.startsWith("lore:") ? " is-active" : ""}" data-nav="lore">📚 Culture lore</button>
+    <button type="button" class="cx-side-item${cur === "todo" || cur.startsWith("todo:") ? " is-active" : ""}" data-nav="todo">☑️ To-do${todoOpen() ? ` <span class="cx-side-n">${todoOpen()}</span>` : ""}</button>
     <button type="button" class="cx-side-item${cur === "ideas" ? " is-active" : ""}" data-nav="ideas">💡 Ideas${cx.openIdeaCount() ? ` <span class="cx-side-n">${cx.openIdeaCount()}</span>` : ""}</button>
-    <button type="button" class="cx-side-item${cur === "names" ? " is-active" : ""}" data-nav="names">🏷 NPC names</button>
+    <button type="button" class="cx-side-item${cur === "names" ? " is-active" : ""}" data-nav="names">:user: NPC names</button>
     <button type="button" class="cx-side-item${cur === "synced" ? " is-active" : ""}" data-nav="synced">🔗 Synced blocks</button>
-    <button type="button" class="cx-side-item${cur === "dcchecks" ? " is-active" : ""}" data-nav="dcchecks">🎯 DC checks</button>
+    <button type="button" class="cx-side-item${cur === "dcchecks" ? " is-active" : ""}" data-nav="dcchecks">:d20: DC checks</button>
     <div class="cx-side-sec">Encounters</div>
     <button type="button" class="cx-side-item${cur === "encounters:battle" ? " is-active" : ""}" data-nav="encounters:battle">⚔ Battle${counts.battle ? `<span class="cx-side-n">${counts.battle}</span>` : ""}</button>
     <button type="button" class="cx-side-item${cur === "encounters:library" ? " is-active" : ""}" data-nav="encounters:library">🧭 Traveling · Library${counts.encounter ? `<span class="cx-side-n">${counts.encounter}</span>` : ""}</button>
-    <button type="button" class="cx-side-item cx-side-sub${cur === "encounters:collections" ? " is-active" : ""}" data-nav="encounters:collections">🎲 Collections${counts.collection ? `<span class="cx-side-n">${counts.collection}</span>` : ""}</button>
+    <button type="button" class="cx-side-item cx-side-sub${cur === "encounters:collections" ? " is-active" : ""}" data-nav="encounters:collections">:route: Collections${counts.collection ? `<span class="cx-side-n">${counts.collection}</span>` : ""}</button>
     <div class="cx-side-sec">Types <button type="button" class="cx-node-add is-visible" data-type-menu="1" title="New page of a type…">+</button></div>
     ${Object.keys(TYPES).filter((k) => counts[k] && !ENCOUNTER_TYPES.includes(k)).map((k) => `<button type="button" class="cx-side-item${cur === "type:" + k ? " is-active" : ""}" data-nav="type:${k}"><span class="cx-dot cx-dot-${TYPES[k].color}"></span>${esc(TYPES[k].label)}<span class="cx-side-n">${counts[k]}</span><span class="cx-side-add" data-type-add="${k}" role="button" title="New ${esc(TYPES[k].label)}">+</span></button>`).join("")}
     <div class="cx-side-sec" data-drop-top="1">Pages <button type="button" class="cx-node-add is-visible" data-add="" title="New page">+</button></div>
@@ -380,7 +389,7 @@ function pageMenu(id, x, y) {
     { label: "Open in side peek", fn: () => openPage(id, { peek: true }) },
     { label: "Add sub page", fn: async () => { expanded.add(id); store.set("expanded", [...expanded]); await createPage({ parentId: id }); } },
     { label: "Move to…", fn: () => moveToDialog([id]) },
-    { label: "Export to Kurator…", fn: () => openExportDialog(id) },
+    { label: ":kurator: Export to Kurator…", fn: () => openExportDialog(id) },
     { label: "Delete…", fn: () => deletePage(id) },
   ]);
 }
@@ -461,6 +470,14 @@ function currentTarget() {
   const l = loc(); const id = l.startsWith("atlas:") ? l.slice(6) : l;
   const m = cx.pages.get(id); return m ? { id: m.id, title: m.title || "Untitled" } : null;
 }
+/** Open to-dos in the Inbox and in active lists (sidebar badge). */
+function todoOpen() { const t = cx.todos; let n = 0; for (const i of t.items) if (TD.isTask(i) && !i.done && (i.list === TD.INBOX || t.lists.some((l) => l.id === i.list && !l.archived))) n++; return n; }
+/** The top-bar chip: days to the next date (session or list due) + open to-dos; click = calendar. */
+function drawTodoChip() {
+  const b = $("#btn-cal"); if (!b) return; const nd = TD.nextDate(cx.todos, TD.todayStr());
+  const label = nd ? (nd.kind === "session" ? `${nd.days === 0 ? "Today" : nd.days === 1 ? "Tomorrow" : nd.days + " days"}: ${nd.title}` : `${nd.days === 0 ? "Today" : nd.days === 1 ? "Tomorrow" : nd.days + " days"}: ${nd.title}`) + (nd.open ? ` · ${nd.open} open` : "") : "";
+  b.querySelector(".cx-cal-label").textContent = label; b.classList.toggle("has-next", !!nd); b.title = nd ? `${nd.title} · ${TD.fmtDate(nd.date)} – click for the calendar` : "Calendar & session dates";
+}
 function drawIdeasBadge() {
   const b = $("#btn-ideas"); if (!b) return; const t = currentTarget(); const n = t ? cx.ideasOf(t.id).length : cx.ideasOf(null).length;
   const badge = b.querySelector(".cx-badge"); badge.textContent = n; badge.hidden = !n; b.classList.toggle("is-on", rightPanel === "ideas");
@@ -508,9 +525,23 @@ function openQuickIdea() {
   capture = { tap: () => ctl.tap(), close: () => ctl.close() };
 }
 
+let todoCapture = null;
+/** Alt+T: quick to-do. Starts in the list shown in the To-do view, else the place used last (30 min), else the Inbox; press again = link this page. */
+function openQuickTodo() {
+  if (todoCapture) { todoCapture.tap(); return; }
+  const ed = view && view.editor && !view.editor.isDestroyed ? view.editor : null; const wasFocused = !!(ed && ed.isFocused);
+  let startKey = null; const here = loc(); if (here && here.startsWith("todo")) { try { const sel = localStorage.getItem("cx.todo.sel"); if (sel && (sel === "inbox" || (cx.todos.lists || []).some((l) => l.id === sel && !l.archived))) startKey = sel + "|"; } catch { /* none */ } }
+  const wrap = document.createElement("div"); wrap.className = "cx-modal-wrap cx-cap-wrap"; document.body.appendChild(wrap);
+  const ctl = mountTodoCapture(wrap, { getCurrent: currentTarget, startKey, onClose: ({ saved, label }) => { ctl.destroy(); wrap.remove(); todoCapture = null; if (saved) cx.toast(label); if (wasFocused && ed && !ed.isDestroyed) ed.commands.focus(); } });
+  wrap.addEventListener("mousedown", (e) => { if (e.target === wrap) ctl.close(); });
+  todoCapture = { tap: () => ctl.tap(), close: () => ctl.close() };
+}
+
 // ---------------------------------------------------------------- global actions
 function openSearchNow(start = "wide") {
-  openSearch({ editor: view && view.editor, pageId: view && view.id }, typeof start === "string" ? start : "wide");
+  const here = loc(); let todo = null;
+  if (here && here.startsWith("todo")) { const sel = cx.todoSel; const l = sel === "inbox" ? { id: "inbox", name: "Inbox" } : (cx.todos.lists || []).find((x) => x.id === sel); todo = { listId: l ? l.id : null, listName: l ? l.name : "" }; }
+  openSearch({ editor: view && view.editor, pageId: view && view.id, todo }, typeof start === "string" ? start : "wide");
 }
 /**
  * The editor the user is writing in: the one with the cursor (the open page, or the full-size card of another page inside it); when focus is
@@ -550,8 +581,9 @@ function wire() {
   $("#btn-newtab").onclick = () => newTab();
   $("#btn-back").onclick = () => back(-1); $("#btn-fwd").onclick = () => back(1);
   window.addEventListener("mouseup", (e) => { if (e.button === 3) { e.preventDefault(); back(-1); } else if (e.button === 4) { e.preventDefault(); back(1); } });
-  $("#btn-search").onclick = openSearchNow; $("#btn-ideas").onclick = toggleIdeasPanel;
+  $("#btn-search").onclick = openSearchNow; $("#btn-ideas").onclick = toggleIdeasPanel; $("#btn-cal").onclick = () => openCalendar($("#btn-cal"));
   $("#btn-read").onclick = () => setRead(!readMode);
+  cx.todoPin = mountTodoPin({ before: $("#btn-cal") && $("#btn-cal").previousElementSibling });
   if (store.get("sideClosed", false)) document.body.classList.add("side-closed");
 
   // one table: shortcut id -> action (key specs live in shortcuts.js and can be overridden in codex.json)
@@ -559,7 +591,7 @@ function wire() {
     searchWide: () => openSearchNow("wide"), searchPage: () => openSearchNow("page"), quickOpen: () => openSearchNow(),
     back: () => back(-1), forward: () => back(1), newTab: () => newTab(), closeTab: () => closeTab(active), sidebar: () => $("#btn-side").click(),
     nextTab: () => switchTab((active + 1) % tabs.length), prevTab: () => switchTab((active - 1 + tabs.length) % tabs.length),
-    settings: () => openSettings(), addSection: () => addSectionHere(), npcName: () => insertNpcName(), resolveSelection: () => { const el = document.activeElement && document.activeElement.closest && document.activeElement.closest(".ProseMirror"); const ed = (el && el.editor && !el.editor.isDestroyed && el.editor) || (view && view.editor && !view.editor.isDestroyed ? view.editor : null); if (ed) resolveSelection(ed, { compact: ed !== (view && view.editor) && !ed.options.cxOwner }); }, quickIdea: () => openQuickIdea(), ideasPanel: () => toggleIdeasPanel(),
+    settings: () => openSettings(), addSection: () => addSectionHere(), npcName: () => insertNpcName(), resolveSelection: () => { const el = document.activeElement && document.activeElement.closest && document.activeElement.closest(".ProseMirror"); const ed = (el && el.editor && !el.editor.isDestroyed && el.editor) || (view && view.editor && !view.editor.isDestroyed ? view.editor : null); if (ed) resolveSelection(ed, { compact: ed !== (view && view.editor) && !ed.options.cxOwner }); }, quickIdea: () => openQuickIdea(), quickTodo: () => openQuickTodo(), pinnedNote: () => { if (cx.todoPin) cx.todoPin.toggle(); }, ideasPanel: () => toggleIdeasPanel(),
     subpage: async () => {
       if (!view || !view.editor) return;
       // Notion: a new sub page, with a link block left behind in the parent
@@ -579,18 +611,21 @@ function wire() {
 
 // ---------------------------------------------------------------- boot
 (async function boot() {
+  startIconizer();
   const ws = await api.workspace();
   cx.settings = ws.settings || {}; cx.settings.name = ws.name;
   for (const m of ws.pages) cx.pages.set(m.id, m);
   // drop tabs pointing at pages that no longer exist
-  for (const t of tabs) { t.hist = t.hist.filter((l) => l === "home" || l === "ideas" || l === "names" || l === "dcchecks" || l === "trash" || l === "synced" || l === "timeline" || l.startsWith("timeline:") || l === "lore" || l.startsWith("lore:") || l === "atlas" || l.startsWith("type:") || (l.startsWith("encounters:") && !!ENC_VIEWS[l.slice(11)]) || (l.startsWith("atlas:") ? cx.pages.has(l.slice(6)) : cx.pages.has(l))); if (!t.hist.length) t.hist = ["home"]; t.i = Math.min(t.i, t.hist.length - 1); }
+  for (const t of tabs) { t.hist = t.hist.filter((l) => l === "home" || l === "ideas" || l === "names" || l === "dcchecks" || l === "todo" || l.startsWith("todo:") || l === "trash" || l === "synced" || l === "timeline" || l.startsWith("timeline:") || l === "lore" || l.startsWith("lore:") || l === "atlas" || l.startsWith("type:") || (l.startsWith("encounters:") && !!ENC_VIEWS[l.slice(11)]) || (l.startsWith("atlas:") ? cx.pages.has(l.slice(6)) : cx.pages.has(l))); if (!t.hist.length) t.hist = ["home"]; t.i = Math.min(t.i, t.hist.length - 1); }
   cx.ideas = await api.ideas().catch(() => []);
   cx.loadDcChecks();
   await cx.refreshTimelines(); await cx.refreshNames(); cx.refreshLore();
-  cx.on((w) => { if (w === "pages") { drawTabs(); drawSidebar(); drawIdeasBadge(); } else if (w === "ideas") { drawSidebar(); drawIdeasBadge(); } });
+  cx.on((w) => { if (w === "pages") { drawTabs(); drawSidebar(); drawIdeasBadge(); } else if (w === "ideas") { drawSidebar(); drawIdeasBadge(); } else if (w === "todos") { drawTodoChip(); drawSidebar(); } });
+  await cx.refreshTodos(); drawTodoChip(); setTimeout(() => reviewDue(), 600); // lists whose date has passed: "have you done that?"
+  let lastDay = TD.todayStr(); setInterval(() => { if (document.hidden) return; cx.refreshTodos(); if (TD.todayStr() !== lastDay) { lastDay = TD.todayStr(); drawTodoChip(); reviewDue(); } }, 30000);
   // ideas can arrive from the capture window / a second window: re-read when we get focus and every few seconds
   const kw = startKuratorWatch((list) => { kuratorPending = list; drawSidebar(); }, (o) => (o && o.id ? window.codexApp.openLink(o.id, o.section, { newTab: o.newTab }) : openPage(o))); cx.on((w) => { if (w === "kurator") kw.refresh(); });
-  window.addEventListener("focus", () => { cx.refreshIdeas(); cx.refreshTimelines(); cx.refreshNames(); }); setInterval(() => { if (!document.hidden) { cx.refreshIdeas(); cx.refreshSynced(); cx.refreshTimelines(); cx.refreshNames(); } }, 4000);
+  window.addEventListener("focus", () => { cx.refreshIdeas(); cx.refreshTimelines(); cx.refreshNames(); cx.refreshTodos(); }); setInterval(() => { if (!document.hidden) { cx.refreshIdeas(); cx.refreshSynced(); cx.refreshTimelines(); cx.refreshNames(); } }, 4000);
   wire(); setRead(readMode);
   await show();
   initSync(() => drawSidebar()); // online sync (desktop): badge, start-up check

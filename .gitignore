@@ -1,18 +1,60 @@
+# =====================================================================
+#  Astratera Kodex – what must NOT go to GitHub
+#  (a file that is already tracked stays tracked: see "git rm --cached" at the bottom)
+# =====================================================================
+
 # ---- build output (created by "Start Kodex.bat" / "Build EXE.bat" / the GitHub workflow)
 node_modules/
 renderer/dist/
-release/
 dist-online/
+release/
+dist/
+out/
+win-unpacked/
+linux-unpacked/
+mac/
+mac-arm64/
+*-unpacked/
+.electron-builder*/
 
-# ---- YOUR CAMPAIGN DATA: never upload a workspace (pages, assets, names, timelines, lore)
+# ---- programs, installers and packages – a built exe belongs to a GitHub *release*, never into the code
+*.exe
+*.msi
+*.dll
+*.dmg
+*.pkg
+*.deb
+*.rpm
+*.AppImage
+*.snap
+*.blockmap
+*.asar
+*.nupkg
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.gz
+*.tgz
+*.iso
+
+# ---- YOUR CAMPAIGN DATA: never upload a workspace (pages, assets, names, timelines, lore, to-dos)
 workspace/
 workspaces/
 /pages/
 /assets/
+/synced/
+/trash/
+/backups/
 /codex.json
+/index.json
+/index.version
 /names.json
+/ideas.json
 /timelines.json
+/dcchecks.json
 /lore.json
+/todos.json
 *.kodex
 
 # ---- online server: real settings, keys and the uploaded workspace stay on the server
@@ -22,22 +64,65 @@ online/data/*
 !online/data/.htaccess
 config.php
 auth.php
+.synccache.json
 .env
 .env.*
 *.key
 *.pem
 *.p12
+*.pfx
+*.crt
+*.cer
+id_rsa*
+*.keystore
+*.secret
+secrets.*
 
-# ---- internal notes, exports and packages
+# ---- internal notes and handover drafts that are not meant for the public repo
 astratera-codex-status.md
-*.zip
-*.part
-*.log
 
-# ---- temporary test scripts and editor / system files
+# ---- logs, caches, backups, temporary files
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.npm/
+.eslintcache
+.cache/
+.parcel-cache/
+coverage/
+.nyc_output/
+*.tsbuildinfo
+*.bak
+*.orig
+*.rej
+*.old
+*.tmp
+*.temp
+*.part
+*.swp
+*.swo
+*~
+.#*
 test/_*.js
+test/tmp/
+test/*.png
+tmp/
+temp/
+
+# ---- editor / system files
 .vscode/
 .idea/
+*.code-workspace
 .DS_Store
+.AppleDouble
 Thumbs.db
+ehthumbs.db
 desktop.ini
+$RECYCLE.BIN/
+
+# ---------------------------------------------------------------------
+# Already uploaded something by mistake (e.g. an exe)? Ignoring is not enough, it has to be removed from tracking once:
+#     git rm --cached "path/to/file.exe"          (the file stays on your disk)
+# In GitHub Desktop: the file shows in "Changes" as deleted; commit that. It stays in the old history, so for anything secret change the secret.
+# ---------------------------------------------------------------------

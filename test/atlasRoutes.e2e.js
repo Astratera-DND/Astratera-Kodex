@@ -35,15 +35,15 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   // ---- road distance
   await page.click('[data-tool="route"]', { trial: true }).catch(() => {}); if (await page.$('[data-tool="route"].is-on')) await page.click('[data-tool="route"]');
   await clickPlace(A); await page.waitForTimeout(300);
-  const panel = await page.textContent(".cx-am-panel"); check("Anvil → Cairn: road distance 96 km via Brook", /Cairn/.test(panel) && /🛣 96 km/.test(panel) && /via Brook/.test(panel), panel.slice(0, 600));
-  check("Anvil → Dune: by road 48 + 50 = 98 km (more than the straight line of 69 km)", /🛣 98 km/.test(panel), panel.slice(0, 600));
+  const panel = await page.textContent(".cx-am-panel"); check("Anvil → Cairn: road distance 96 km via Brook", /Cairn/.test(panel) && /96 km/.test(panel) && /via Brook/.test(panel), panel.slice(0, 600));
+  check("Anvil → Dune: by road 48 + 50 = 98 km (more than the straight line of 69 km)", /98 km/.test(panel), panel.slice(0, 600));
 
   // ---- collection route legs use the roads
   const ENC = require("../src/encounters.js");
   const COL = await page.evaluate(async (doc) => { const pg = { id: crypto.randomUUID(), kind: "page", parentId: null, type: "collection", title: "Road to Cairn", tags: [], props: [], relations: [], doc }; await fetch("/api/page", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pg) }); await window.cx.reloadPages(); return pg.id; },
     ENC.setDoc({ ids: [], route: { from: { pageId: A, text: "Anvil" }, via: [], to: { pageId: C, text: "Cairn" } } }));
   const openCol = async () => { await page.evaluate((id) => window.codexApp.openPage(id), COL); await page.waitForSelector(".cx-rt-legs", { timeout: 8000 }); await page.waitForTimeout(300); return page.textContent(".cx-rt-legs"); };
-  const legs2 = await openCol(); check("Anvil → Cairn: 96 km along the roads, with a total and travel days", /Anvil → Cairn/.test(legs2) && /96 km/.test(legs2) && /🛣/.test(legs2) && /Total 96 km/.test(legs2) && /On foot/.test(legs2), legs2);
+  const legs2 = await openCol(); check("Anvil → Cairn: 96 km along the roads, with a total and travel days", /Anvil → Cairn/.test(legs2) && /96 km/.test(legs2) && /Total 96 km/.test(legs2) && /On foot/.test(legs2), legs2);
   await page.evaluate((id) => window.codexApp.openPage("atlas:" + id), REG); await page.waitForSelector(".cx-am-svg");
 
   // ---- bend a road

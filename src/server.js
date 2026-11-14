@@ -107,7 +107,8 @@ function createServer({ workspaceDir, rendererDir, token = crypto.randomBytes(16
       if (host !== "127.0.0.1" && host !== "localhost") { res.writeHead(403); return res.end("bad host"); }
       // first visit: ?token=... sets the cookie, then everything else needs it
       if (url.searchParams.get("token") === token) {
-        res.writeHead(302, { "Set-Cookie": `codex=${token}; HttpOnly; SameSite=Strict; Path=/`, Location: url.pathname }); return res.end();
+        const rest = new URLSearchParams(url.searchParams); rest.delete("token"); // other parameters (e.g. mode=todo of the capture window) survive the redirect
+        res.writeHead(302, { "Set-Cookie": `codex=${token}; HttpOnly; SameSite=Strict; Path=/`, Location: url.pathname + (rest.toString() ? "?" + rest.toString() : "") }); return res.end();
       }
       if (!(req.headers.cookie || "").split(/;\s*/).includes("codex=" + token)) { res.writeHead(401); return res.end("unauthorized"); }
 
@@ -229,6 +230,11 @@ function createServer({ workspaceDir, rendererDir, token = crypto.randomBytes(16
           if (req.method === "DELETE") { const r = ws.deleteSynced(m[1]); return json(res, r.ok ? 200 : r.error === "in use" ? 409 : 404, r); }
         }
         // timelines (campaign, universe history, …) with their tracks and events
+        // to-do lists: the whole document, operations on it, and the checkboxes written in pages
+        if (route === "todos" && req.method === "GET") return json(res, 200, ws.todos());
+        if (route === "todos/ops" && req.method === "POST") { const b = JSON.parse((await body(req)).toString() || "{}"); return json(res, 200, ws.todoOps(b.ops)); }
+        if (route === "todos/pagetasks" && req.method === "GET") return json(res, 200, ws.pageTasks());
+        if (route === "todos/pagetask" && req.method === "POST") { const b = JSON.parse((await body(req)).toString() || "{}"); const ok = ws.setPageTask(String(b.pageId), String(b.key), !!b.checked); if (ok) invalidate(); return json(res, ok ? 200 : 409, { ok }); }
         // NPC names (categorised by Folk)
         if (route === "names" && req.method === "GET") return json(res, 200, ws.names());
         if (route === "names" && req.method === "POST") { const b = JSON.parse((await body(req)).toString() || "{}"); return json(res, 200, ws.addNames(b.names, b.folk)); }

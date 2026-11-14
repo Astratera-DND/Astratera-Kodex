@@ -16,8 +16,8 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   check("no emoji: the cover is the thumbnail", /^thumb:.*assets\/c\.png/.test(ico[0]), ico[0]);
   check("an emoji wins over the cover", ico[1] === "🛡", ico[1]);
   check("neither: the default page icon", ico[2] === "📄", ico[2]);
-  const side = await page.$$eval(".cx-node", (n) => n.map((x) => x.querySelector(".cx-node-title").textContent + "=" + (x.querySelector(".cx-thumb") ? "thumb" : x.querySelector(".cx-node-ico").textContent)));
-  check("the sidebar follows the same rule", side.includes("Mit Cover=thumb") && side.includes("Mit Emoji=🛡") && side.includes("Nichts=📄"), side.join("|"));
+  const side = await page.$$eval(".cx-node", (n) => n.map((x) => x.querySelector(".cx-node-title").textContent + "=" + (x.querySelector(".cx-thumb") ? "thumb" : (x.querySelector(".cx-node-ico .cx-i") ? "icon" : x.querySelector(".cx-node-ico").textContent))));
+  check("the sidebar follows the same rule", side.includes("Mit Cover=thumb") && side.includes("Mit Emoji=🛡") && side.includes("Nichts=icon"), side.join("|")); // the default page icon is a Kodex icon in the sidebar (UI chrome), the page's own emoji stays an emoji
   check("no page errors", errs.length === 0, errs.join(" | "));
   await b.close(); await srv.close(); fs.rmSync(dir, { recursive: true, force: true });
   console.log(failed ? `\n${failed} failed` : "\npage thumbnails ok"); process.exit(failed ? 1 : 0);

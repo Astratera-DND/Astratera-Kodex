@@ -25,6 +25,8 @@ export const SHORTCUTS = {
   npcName: S("Alt+N", "Pick an NPC name (insert at the cursor)", "Page"),
   resolveSelection: S("Alt+R", "Resolve selection (link names / make timeline events)", "Page"),
   quickIdea: S("Alt+I", "Quick idea (press again: this page)", "Page"),
+  quickTodo: S("Alt+T", "Quick to-do (press again: link this page)", "Page"),
+  pinnedNote: S("Alt+P", "Pinned to-do note (unfold / fold)", "Page"),
   ideasPanel: S("Alt+Shift+I", "Ideas panel of this page", "Page"),
   // ---- text editor (handled in editor/behaviour.js; the built-in key of a rebound action stops working)
   fmtBold: S("Ctrl+B", "Bold", "Text formatting", { ed: true }),
