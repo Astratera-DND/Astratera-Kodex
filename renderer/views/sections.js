@@ -26,7 +26,7 @@ export function pickRole({ current = null, allowNone = false, title = "Choose a 
       if (allowNone && !q) items.unshift({ id: "", none: true });
       if (q && !roles.some((r) => fold(r.name) === q)) items.push({ create: input.value.trim() });
       idx = Math.min(idx, Math.max(0, items.length - 1));
-      list.innerHTML = items.map((r, i) => `<div class="cx-picker-item${i === idx ? " is-active" : ""}" data-i="${i}">${r.none ? "∅ <span class='cx-picker-title'>No role (plain toggle)</span>" : r.extra ? `${esc(r.icon)} <span class="cx-picker-title">${esc(r.label)}</span><span class="cx-dim">${esc(r.hint || "")}</span>` : r.create ? `＋ <span class="cx-picker-title">Create role “${esc(r.create)}”</span>` : `${esc(r.icon)} <span class="cx-picker-title">${esc(cx.sectionTitle(r))}</span>${r.gm ? '<span class="cx-tag cx-tag-red">GM</span>' : ""}${r.id === current ? '<span class="cx-dim">current</span>' : ""}`}</div>`).join("") || `<div class="cx-search-empty">Nothing found</div>`;
+      list.innerHTML = items.map((r, i) => `<div class="cx-picker-item${i === idx ? " is-active" : ""}" data-i="${i}">${r.none ? "∅ <span class='cx-picker-title'>No role (plain toggle)</span>" : r.extra ? `${esc(r.icon)} <span class="cx-picker-title">${esc(r.label)}</span><span class="cx-dim">${esc(r.hint || "")}</span>` : r.create ? `＋ <span class="cx-picker-title">Create role “${esc(r.create)}”</span>` : `<span class="cx-pk-ic" style="--ik:var(--c-${esc(r.color || "gray")})">${esc(r.icon)}</span> <span class="cx-picker-title">${esc(cx.sectionTitle(r))}</span>${r.gm ? '<span class="cx-tag cx-tag-red">GM</span>' : ""}${r.id === current ? '<span class="cx-dim">current</span>' : ""}`}</div>`).join("") || `<div class="cx-search-empty">Nothing found</div>`;
       list.querySelectorAll(".cx-picker-item").forEach((n) => { n.onmousedown = (e) => { e.preventDefault(); pick(Number(n.dataset.i)); }; });
       const a = list.querySelector(".is-active"); if (a) a.scrollIntoView({ block: "nearest" });
     };
@@ -99,11 +99,11 @@ export function setSectionHidden(editor, pos, hidden) {
 let draftEdit = true; // false while a block made from text is inserted: it shows as a card, not as the edit form
 function statDraft(data) { const pg = window.codexApp && window.codexApp.view && window.codexApp.view.page; const d = data || SB.villager(); if (!data && pg && pg.title) d.name = pg.title; return draftEdit ? { ...d, __new: true } : { ...d }; }
 
-function sectionNode(editor, roleId, title, { data = null } = {}) {
+function sectionNode(editor, roleId, title, { data = null, attrs = null } = {}) {
   const { schema } = editor.state; const role = cx.role(roleId); const t = title != null ? title : cx.sectionTitle(role);
   const head = schema.nodes.paragraph.create(null, t ? schema.text(t) : null);
   if (roleId === "stats" && schema.nodes.statBlock) return schema.nodes.toggle.create({ open: true, level: 0, role: roleId }, [head, schema.nodes.statBlock.create({ data: statDraft(data) }), schema.nodes.paragraph.create()]);
-  return schema.nodes.toggle.create({ open: true, level: 0, role: roleId }, [head, schema.nodes.paragraph.create()]);
+  return schema.nodes.toggle.create({ open: true, level: 0, role: roleId, ...(attrs || {}) }, [head, schema.nodes.paragraph.create()]);
 }
 
 /**
@@ -158,13 +158,49 @@ function templatePos(editor, roleId, type) {
   return after ? after.pos : doc.content.size;
 }
 
-/** at: "template" (keep the type's order), "end", or "cursor" (after the block the cursor is in; replaces an empty paragraph). */
-export function insertSection(editor, roleId, { at = "template", type = "page", title = null, focus = true, data = null } = {}) {
-  const { state } = editor; let pos;
-  if (at === "cursor") { const $f = state.selection.$from; const top = $f.depth >= 1 ? $f.node(1) : null; const empty = top && top.type.name === "paragraph" && top.content.size === 0; pos = empty ? $f.before(1) : $f.depth >= 1 ? $f.after(1) : state.doc.content.size; if (empty) editor.view.dispatch(state.tr.delete(pos, pos + top.nodeSize)); }
-  else pos = at === "end" ? state.doc.content.size : templatePos(editor, roleId, type);
-  const node = sectionNode(editor, roleId, title, { data });
-  editor.view.dispatch(editor.state.tr.insert(pos, node));
+/** Containers a section may be cut out of: the section then goes between the two halves (everything else is moved past as a whole). */
+const SPLITTABLE = /^(bulletList|orderedList|taskList|listItem|taskItem|blockquote)$/;
+
+/**
+ * Put `node` exactly where the cursor is. A section is a top-level block, so the block under the cursor is cut in two when the cursor is in its middle
+ * (also a paragraph with Shift+Enter lines, a list item, a quote); at its very start / end nothing is cut and the section goes before / after it.
+ * Only when the cursor is in something that cannot be cut – another section, a toggle, a table, columns – the section goes after that block.
+ * An empty paragraph under the cursor is replaced. One transaction = one undo step. Returns { tr, pos }.
+ */
+export function cursorPlan(state, node) {
+  const tr = state.tr; const $f = state.selection.$from;
+  if ($f.depth < 1) { const at = $f.parent === state.doc ? $f.pos : state.doc.content.size; tr.insert(at, node); return { tr, pos: at }; }
+  // base = the depth the section is made a child of: the page (0), or the innermost plain toggle whose BODY holds the cursor (not its title line, not a section – sections are page-level)
+  let base = 0; for (let d = $f.depth; d >= 1; d--) { const a = $f.node(d); if (a.type.name === "toggle" && !a.attrs.role && $f.index(d) > 0) { base = d; break; } }
+  const top = $f.node(base + 1); const afterTop = () => { const t = state.tr, at = $f.after(base + 1); t.insert(at, node); return { tr: t, pos: at }; };
+  if (top.type.name === "paragraph" && top.content.size === 0) { const from = $f.before(base + 1); tr.replaceWith(from, from + top.nodeSize, node); return { tr, pos: from }; }
+  const tb = $f.parent; let cuttable = tb.type.name === "paragraph" || tb.type.name === "heading";
+  for (let d = base + 1; cuttable && d < $f.depth; d++) if (!SPLITTABLE.test($f.node(d).type.name)) cuttable = false;
+  if (!cuttable) return afterTop();
+  // a Shift+Enter line break right at the cut would leave an empty line behind – it goes
+  let from = $f.pos, to = $f.pos; const nb = $f.nodeBefore, na = $f.nodeAfter;
+  if (nb && nb.type.name === "hardBreak") from -= nb.nodeSize; if (na && na.type.name === "hardBreak") to += na.nodeSize;
+  if (from !== to) tr.delete(from, to);
+  const $c = tr.doc.resolve(tr.mapping.map(from)); let q, D, side = null;
+  if ($c.parentOffset === 0) { q = $c.before($c.depth); D = $c.depth - 1; side = "start"; }
+  else if ($c.parentOffset === $c.parent.content.size) { q = $c.after($c.depth); D = $c.depth - 1; side = "end"; }
+  else { q = $c.pos; D = $c.depth; }
+  let $q = tr.doc.resolve(q);
+  // at the very start / end of a block nothing is cut: climb out of every container the cut would only leave empty
+  while (side && D > base && (side === "end" ? q === $q.end() : q === $q.start())) { q = side === "end" ? $q.after() : $q.before(); D--; $q = tr.doc.resolve(q); }
+  if (D === base) { tr.insert(q, node); return { tr, pos: q }; }
+  const n = $q.parent, off = q - $q.start();
+  if (!n.type.validContent(n.content.cut(0, off)) || !n.type.validContent(n.content.cut(off))) return afterTop(); // cutting would leave an invalid half (a list item without its text …)
+  const types = []; for (let d = base + 1; d <= D; d++) { const a = $q.node(d); types.push({ type: a.type, attrs: a.attrs && "bid" in a.attrs ? { ...a.attrs, bid: null } : a.attrs }); } // the second half is a new block: it must not inherit the block id
+  tr.split(q, D - base, types);
+  const at = q + (D - base); tr.insert(at, node); return { tr, pos: at };
+}
+
+/** at: "template" (keep the type's order), "end", or "cursor" (exactly at the cursor, see cursorPlan). */
+export function insertSection(editor, roleId, { at = "template", type = "page", title = null, focus = true, data = null, attrs = null } = {}) {
+  const { state } = editor; let pos; const node = sectionNode(editor, roleId, title, { data, attrs });
+  if (at === "cursor") { const plan = cursorPlan(state, node); pos = plan.pos; editor.view.dispatch(plan.tr); }
+  else { pos = at === "end" ? state.doc.content.size : templatePos(editor, roleId, type); editor.view.dispatch(state.tr.insert(pos, node)); }
   if (focus && roleId === "stats") focus = false; // the body is a stat block, not text
   if (focus) { const body = pos + 1 + node.firstChild.nodeSize + 1; editor.commands.setTextSelection(body); editor.commands.focus(null, { scrollIntoView: false }); requestAnimationFrame(() => { try { const dom = editor.view.nodeDOM(pos); if (dom && dom.scrollIntoView) { dom.scrollIntoView({ block: "center", behavior: "smooth" }); dom.classList.add("cx-flash"); setTimeout(() => dom.classList.remove("cx-flash"), 1600); } } catch (e) { /* gone */ } }); }
   return pos;

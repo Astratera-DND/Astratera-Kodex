@@ -5,7 +5,7 @@
 import { esc, cx } from "../cx.js";
 import * as TD from "../../src/todos.js";
 
-const pageTitle = (id) => { const m = cx.pages.get(id); return m ? m.title || "Untitled" : null; };
+const pageTitle = (id) => { const m = cx.target(id); return m ? m.title || "Untitled" : null; };
 
 const mention = (id, label) => { const t = pageTitle(id); return `<a class="cx-td-link${t ? "" : " is-dead"}" data-page="${esc(id)}" title="Open the page">${esc("@" + (t || label || "page"))}</a>`; };
 
@@ -34,13 +34,13 @@ function block(n) {
     case "heading": return `<p class="cx-td-h"><b>${inline(n)}</b></p>`;
     case "bulletList": return `<ul>${kids()}</ul>`;
     case "orderedList": return `<ol>${kids()}</ol>`;
-    case "listItem": return `<li>${kids()}</li>`;
+    case "listItem": return `<li${n.attrs && n.attrs.level ? ' class="cx-td-big"' : ""}>${kids()}</li>`;
     case "taskList": return `<ul class="cx-td-tl">${kids()}</ul>`;
-    case "taskItem": return `<li class="${n.attrs && n.attrs.checked ? "is-on" : ""}">${kids()}</li>`;
+    case "taskItem": return `<li class="${n.attrs && n.attrs.checked ? "is-on" : ""}${n.attrs && n.attrs.level ? " cx-td-big" : ""}">${kids()}</li>`;
     case "blockquote": return `<blockquote>${kids()}</blockquote>`;
     case "codeBlock": return `<pre>${esc((n.content || []).map((c) => c.text || "").join(""))}</pre>`;
     case "callout": return `<div class="cx-td-callout">${kids()}</div>`;
-    case "toggle": { const [first, ...rest] = n.content || []; return `<details class="cx-td-toggle"><summary>${first ? (first.type === "paragraph" || first.type === "heading" ? inline(first) : esc(TD.docToText({ type: "doc", content: [first] }))) : ""}</summary>${rest.map(block).join("")}</details>`; }
+    case "toggle": { const [first, ...rest] = n.content || []; const box = n.attrs && (n.attrs.check === true ? "☑ " : n.attrs.check === false ? "☐ " : ""); return `<details class="cx-td-toggle"><summary>${box}${first ? (first.type === "paragraph" || first.type === "heading" ? inline(first) : esc(TD.docToText({ type: "doc", content: [first] }))) : ""}</summary>${rest.map(block).join("")}</details>`; }
     default: { const t = TD.docToText({ type: "doc", content: [n] }); return t ? `<p>${esc(t).replace(/\n/g, "<br>")}</p>` : ""; }
   }
 }
@@ -55,7 +55,7 @@ export function itemDoc(it) {
   if (it && it.doc && Array.isArray(it.doc.content)) return it.doc;
   const lines = String((it && it.text) || "").split("\n");
   const para = (line) => {
-    const content = []; let at = 0; const re = /⟦([\w-]+)⟧/g; let m;
+    const content = []; let at = 0; const re = /⟦([\w:-]+)⟧/g; let m;
     while ((m = re.exec(line))) { if (m.index > at) content.push({ type: "text", text: line.slice(at, m.index) }); content.push({ type: "pageMention", attrs: { id: m[1], label: pageTitle(m[1]) || "page" } }); at = m.index + m[0].length; }
     if (at < line.length) content.push({ type: "text", text: line.slice(at) });
     return content.length ? { type: "paragraph", content } : { type: "paragraph" };

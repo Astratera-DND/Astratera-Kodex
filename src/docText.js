@@ -16,6 +16,7 @@ function docText(node) {
     if (n.type === "text") { out += n.text; return; }
     if (n.type === "hardBreak") { out += "\n"; return; }
     if (n.type === "pageMention") { out += n.attrs.label || ""; return; }
+    if (n.type === "formula") { out += (n.attrs && n.attrs.text) || ""; return; }
     if (n.type === "cultureRef") { out += n.attrs.title || ""; return; }
     if (n.type === "image") { out += n.attrs.caption || ""; }
     if (n.type === "pageLink" || n.type === "pageCard") { out += n.attrs.title || ""; }

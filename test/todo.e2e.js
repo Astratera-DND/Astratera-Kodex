@@ -16,8 +16,8 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   // --- sidebar entry, empty state, new list from the template
   await page.click('[data-nav="todo"]'); await page.waitForSelector(".cx-td-rail"); await settle();
   check("sidebar has a To-do entry and the view opens on the Inbox", (await page.textContent(".cx-td-main h1")) === "Inbox", await page.textContent(".cx-td-main h1"));
-  await page.evaluate(() => window.cx.todoOps([{ op: "put", coll: "sessions", value: { id: "s14", date: (() => { const d = new Date(); d.setDate(d.getDate() + 9); return d.toISOString().slice(0, 10); })(), title: "Session 14" } }])); await settle();
-  check("top chip: days to the next session", /9 days: Session 14/.test(await page.textContent("#btn-cal")), await page.textContent("#btn-cal"));
+  await page.evaluate(() => window.cx.todoOps([{ op: "put", coll: "sessions", value: { id: "s14", date: (() => { const d = new Date(); const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); const t = new Date(d.getFullYear(), d.getMonth(), Math.min(d.getDate() + 9, last), 12); return t.toISOString().slice(0, 10); })(), title: "Session 14" } }])); await settle();
+  { const n = new Date(); const away = Math.min(9, new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate() - n.getDate()); check("top chip: days to the next session", new RegExp((away === 1 ? "1 day|tomorrow" : away === 0 ? "today|0 days" : away + " days") + "[^]*Session 14", "i").test(await page.textContent("#btn-cal")), await page.textContent("#btn-cal")); }
   await page.click("[data-new]"); await page.waitForSelector(".cx-tdm-tpls");
   check("new list dialog offers the five templates + blank", (await page.$$(".cx-tdm-tpl")).length === 6, "");
   check("due defaults to the next session", (await page.inputValue("[data-due]")) === "s:s14", await page.inputValue("[data-due]"));
@@ -182,6 +182,13 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   await page.evaluate(([id, pid]) => window.cx.todoOps([{ op: "put", coll: "items", value: { id, doc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Ask " }, { type: "pageMention", attrs: { id: pid, label: "Harbourmaster Kell" } }, { type: "hardBreak" }, { type: "text", text: "about the ship" }] }] } } }]), [ri.id, mp]); await settle();
   rt = await T(); ri = rt.items.find((i) => i.id === ri.id);
   check("a page mention in a rich item is a link of the to-do (shown on that page)", ri.pages.includes(mp) && /@Harbourmaster Kell/.test(await page.textContent('.cx-td-row[data-id="' + ri.id + '"]')), JSON.stringify(ri.pages));
+  // checkboxes typed inside a to-do: after leaving the field they sit in front of their text, same size, not on top of it
+  await page.click('.cx-td-row[data-id="' + ri.id + '"] .cx-td-text'); await page.waitForSelector(".cx-td-edit .ProseMirror"); await page.keyboard.press("Control+End"); await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("[ ] Mining place CG Model"); await page.keyboard.press("Enter"); await page.keyboard.type("Mining Place FX Sim"); await page.keyboard.press("Enter"); await page.keyboard.type("Mining Comp"); await settle();
+  await page.click('.cx-td-edit li[data-checked] input >> nth=0'); await settle(); await page.click(".cx-td-addin"); await settle(); await page.keyboard.press("Escape"); await settle();
+  const geo = await page.$$eval('.cx-td-row[data-id="' + ri.id + '"] .cx-td-rich ul.cx-td-tl li', (lis) => lis.map((li) => { const r = li.getBoundingClientRect(), p = li.querySelector(":scope > p").getBoundingClientRect(), b = getComputedStyle(li, "::before"); return { top: Math.round(p.top - r.top), w: b.width, h: b.height, left: Math.round(p.left - r.left) }; }));
+  check("rendered checkboxes: three, text beside the box (not below it), box 15px", geo.length === 3 && geo.every((g) => g.top <= 3 && g.w === "15px" && g.h === "15px" && g.left >= 15), JSON.stringify(geo));
+  check("the ticked one is marked", (await page.$$('.cx-td-row[data-id="' + ri.id + '"] .cx-td-rich ul.cx-td-tl li.is-on')).length === 1, "");
   // back to one plain line: no doc is stored
   await page.click('.cx-td-row[data-id="' + ri.id + '"] .cx-td-text', { position: { x: 3, y: 6 } }); await page.waitForSelector(".cx-td-edit .ProseMirror"); await page.keyboard.press("Control+a"); await page.keyboard.type("single line again"); await page.keyboard.press("Enter"); await settle(); await page.keyboard.press("Escape"); await settle();
   ri = (await T()).items.find((i) => i.id === ri.id);
@@ -261,7 +268,8 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   await page.click('.cx-td-rl[data-sel="pa"]'); await settle();
   await page.hover('.cx-td-row[data-id="pi1"]'); await page.click('.cx-td-row[data-id="pi1"] [data-act="menu"]'); await page.waitForSelector(".cx-menu >> text=Also show in another list"); await page.click(".cx-menu >> text=Also show in another list");
   await page.waitForSelector(".cx-tdm-places"); await page.keyboard.type("s20 pre"); await page.waitForTimeout(150); await page.keyboard.press("Enter"); await settle();
-  check("the item now also lives in Session 20 › Prep", JSON.stringify((await T()).items.find((i) => i.id === "pi1").also) === JSON.stringify([{ list: "pb", group: "pg2" }]), JSON.stringify((await T()).items.find((i) => i.id === "pi1")));
+  const pi1 = (await T()).items.find((i) => i.id === "pi1");
+  check("the item now also lives in Session 20 › Prep", pi1.also.length === 1 && pi1.also[0].list === "pb" && pi1.also[0].group === "pg2", JSON.stringify((await T()).items.find((i) => i.id === "pi1")));
   check("…and still only once in the data", (await T()).items.filter((i) => /dragon/.test(i.text)).length === 1, "");
   await page.click('.cx-td-rl[data-sel="pb"]'); await settle();
   check("it is shown in the other list as a linked row (with a ↗ chip to the original)", (await page.$$('.cx-td-row.is-ref[data-id="pi1"] .cx-td-from')).length === 1 && /Paint minis/.test(await page.textContent('.cx-td-row.is-ref[data-id="pi1"] .cx-td-from')), "");

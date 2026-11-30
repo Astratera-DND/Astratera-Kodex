@@ -1,4 +1,4 @@
-const assert = require("assert"); const { restoreBounds } = require("../electron/windowState");
+const assert = require("assert"); const { restoreBounds, nextWinId, sessionFor } = require("../electron/windowState");
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const D = [{ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }, { workArea: { x: 1920, y: 0, width: 1280, height: 1000 } }];
 let r = restoreBounds(null, D); ok(r.width === 1100 && r.height === 800 && r.x === undefined && !r.maximized, "default without saved state");
@@ -9,4 +9,9 @@ r = restoreBounds({ x: -5000, y: -5000, width: 800, height: 600 }, D); ok(r.x >=
 r = restoreBounds({ x: 0, y: 0, width: 100, height: 50 }, D); ok(r.width >= 360 && r.height >= 400, "tiny sizes are raised to the minimum");
 r = restoreBounds({ x: 10, y: 10, width: 5000, height: 4000 }, [D[0]]); ok(r.width === 5000 || r.width <= 1920, "oversize handled"); 
 r = restoreBounds({ width: "x" }, D); ok(r.width === 1100, "garbage ignored");
+// several windows: ids and the session to bring back
+ok(nextWinId([]) === "2" && nextWinId(["", "2"]) === "3" && nextWinId(["2", "3", "5"]) === "4", "next free window id");
+const sess = { dir: "C:\\ws", list: [{ win: "", bounds: { x: 1, y: 2, width: 800, height: 600 } }, { win: "2", bounds: null }, { win: "2" }, { win: "w 3" }, null, {}] };
+const back = sessionFor(sess, "C:\\ws"); ok(back.length === 3 && back.map((e) => e.win).join() === ",2,w3", "all windows of the session, unique ids, junk dropped: " + JSON.stringify(back));
+ok(sessionFor(sess, "D:\\other").length === 0 && sessionFor(null, "x").length === 0 && sessionFor({ dir: "x", list: "no" }, "x").length === 0, "another workspace / garbage: no windows");
 console.log(n + " window state checks passed");

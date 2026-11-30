@@ -7,8 +7,9 @@ import { pickPage } from "./views/picker.js";
 import { initSync, syncBadge, openSyncDialog } from "./views/sync.js";
 import { renderTrashView } from "./views/trash.js";
 import { renderSyncedManager } from "./views/synced.js";
-import { renderTimelineView } from "./views/timeline.js";
-import { renderLoreView, pickLore } from "./views/lore.js";
+import { renderTimelineView, applyKindColors } from "./views/timeline.js";
+import { renderLoreView, pickLore, mountLorePeek } from "./views/lore.js";
+import { renderConceptsView } from "./views/concepts.js";
 import { popMenu } from "./views/menu.js";
 import { PageView } from "./views/page.js";
 import { renderDatabase } from "./views/database.js";
@@ -16,6 +17,7 @@ import { openSearch, jumpToSection, jumpTo } from "./views/search.js";
 import { renderAtlas } from "./views/atlas.js";
 import { mountCover } from "./views/cover.js";
 import { pickRole, insertSection, wrapInSection } from "./views/sections.js";
+import { linkBlockHere } from "./editor/blockLinks.js";
 import { matches, labelOf } from "./shortcuts.js";
 import { openSettings } from "./views/settings.js";
 import { openWorkspaceMenu, newWorkspace, saveWorkspaceAs, renameWorkspace, flushAll } from "./views/workspaces.js";
@@ -26,7 +28,7 @@ import { resolveSelection } from "./editor/resolve.js";
 import { mountCapture } from "./views/capture.js";
 import { mountTodoCapture } from "./views/todoCapture.js";
 import { openExportDialog } from "./views/export.js";
-import { renderTodoView } from "./views/todo.js";
+import { renderTodoView, renderPageTodos } from "./views/todo.js";
 import { openCalendar, reviewDue } from "./views/todoDialogs.js";
 import { mountTodoPin } from "./views/todoPin.js";
 import * as TD from "../src/todos.js";
@@ -40,13 +42,17 @@ const store = {
 
 // ---------------------------------------------------------------- tabs
 // A tab owns a history of "locations": a page id, "home" or "type:<key>".
-let tabs = store.get("tabs", null) || [{ hist: ["home"], i: 0 }];
-let active = Math.min(store.get("active", 0), tabs.length - 1);
+// A window that got a tab dragged out of another one (?win=2&tab=<location>) starts with just that tab and keeps its own tab list.
+const URLQ = new URLSearchParams(location.search); const WIN = (URLQ.get("win") || "").replace(/\W/g, ""); const TABKEY = "tabs" + (WIN ? ".w" + WIN : ""), ACTKEY = "active" + (WIN ? ".w" + WIN : "");
+const OWN = !!(URLQ.get("tab") || URLQ.get("fresh")); // a torn-off tab / a new empty window starts clean; a restored window (?win=N only) finds its own tabs again
+let tabs = (URLQ.get("tab") ? [{ hist: [URLQ.get("tab")], i: 0 }] : null) || (URLQ.get("fresh") ? [{ hist: ["home"], i: 0 }] : null) || store.get(TABKEY, null) || [{ hist: ["home"], i: 0 }];
+let active = OWN ? 0 : Math.min(store.get(ACTKEY, 0), tabs.length - 1);
+if (OWN) { try { const q = new URLSearchParams(location.search); q.delete("tab"); q.delete("fresh"); history.replaceState(null, "", location.pathname + "?" + q.toString() + location.hash); } catch (e) { /* none */ } } // a reload keeps this window's own tabs
 let view = null;      // PageView of the active tab (null for home / type views)
 let peekView = null; let rightPanel = null; let ideasPanel = null; // rightPanel: "peek" | "ideas" | null
 let cleanup = null;   // teardown of the active non-page view (Atlas)
 let readMode = store.get("read", false);
-const persist = () => { store.set("tabs", tabs); store.set("active", active); };
+const persist = () => { store.set(TABKEY, tabs); store.set(ACTKEY, active); };
 const loc = (t = tabs[active]) => t.hist[t.i];
 
 function titleOf(l) {
@@ -57,6 +63,7 @@ function titleOf(l) {
   if (l === "todo" || l.startsWith("todo:")) { const t = l.startsWith("todo:") && cx.todos.lists.find((x) => x.id === l.slice(5)); return t ? "To-do · " + t.name : "To-do"; }
   if (l === "trash") return "Trash";
   if (l === "lore" || l.startsWith("lore:")) return "Culture lore";
+  if (l === "concepts" || l.startsWith("concepts:")) return "Concepts";
   if (l === "synced") return "Synced blocks";
   if (l === "timeline" || l.startsWith("timeline:")) { const t = l.startsWith("timeline:") && cx.timeline(l.slice(9)); return t ? "Timeline · " + t.name : "Timeline"; }
   if (l === "atlas" || l.startsWith("atlas:")) return l === "atlas" ? "Atlas" : "Atlas · " + (cx.pageTitle(l.slice(6)) || "");
@@ -64,7 +71,7 @@ function titleOf(l) {
   if (l.startsWith("type:")) return ((TYPES[l.slice(5)] || {}).label || l.slice(5)) + " list";
   return cx.pageTitle(l) || "Untitled";
 }
-function iconOf(l) { if (l.startsWith("encounters:")) return (ENC_VIEWS[l.slice(11)] || {}).icon || "🧭"; if (l === "home") return "🏠"; if (l === "ideas") return "💡"; if (l === "names") return ":user:"; if (l === "dcchecks") return ":d20:"; if (l === "todo" || l.startsWith("todo:")) return "☑️"; if (l === "lore" || l.startsWith("lore:")) return "📚"; if (l === "trash") return "🗑"; if (l === "synced") return "🔗"; if (l === "timeline" || l.startsWith("timeline:")) return ":time-line:"; if (l === "atlas" || l.startsWith("atlas:")) return "🪐"; if (l.startsWith("type:")) return "▦"; const m = cx.pages.get(l); return (m && m.icon) || "📄"; }
+function iconOf(l) { if (l.startsWith("encounters:")) return (ENC_VIEWS[l.slice(11)] || {}).icon || "🧭"; if (l === "home") return "🏠"; if (l === "ideas") return "💡"; if (l === "names") return ":user:"; if (l === "dcchecks") return ":d20:"; if (l === "todo" || l.startsWith("todo:")) return "☑️"; if (l === "lore" || l.startsWith("lore:")) return "📚"; if (l === "concepts" || l.startsWith("concepts:")) return ":atom-2:"; if (l === "trash") return "🗑"; if (l === "synced") return "🔗"; if (l === "timeline" || l.startsWith("timeline:")) return ":time-line:"; if (l === "atlas" || l.startsWith("atlas:")) return "🪐"; if (l.startsWith("type:")) return "▦"; const m = cx.pages.get(l); return (m && m.icon) || "📄"; }
 
 function drawTabs() {
   const box = $("#tabs");
@@ -72,6 +79,13 @@ function drawTabs() {
   box.querySelectorAll(".cx-tab").forEach((n) => {
     n.addEventListener("mousedown", (e) => { if (e.button === 1) { e.preventDefault(); closeTab(Number(n.dataset.i)); } });
     n.addEventListener("click", (e) => { if (e.target.closest(".cx-tab-x")) return; switchTab(Number(n.dataset.i)); });
+    // drag a tab: onto another tab = reorder; out of the top bar = open it in a window of its own
+    n.draggable = true;
+    n.addEventListener("dragstart", (e) => { tabDrag = Number(n.dataset.i); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("application/x-kodex-tab", String(tabDrag)); e.dataTransfer.setData("text/plain", loc(tabs[tabDrag]) || ""); n.classList.add("is-dragging"); });
+    n.addEventListener("dragover", (e) => { if (tabDrag == null) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; const r = n.getBoundingClientRect(); n.classList.toggle("is-drop-b", e.clientX < r.left + r.width / 2); n.classList.toggle("is-drop-a", e.clientX >= r.left + r.width / 2); });
+    n.addEventListener("dragleave", () => n.classList.remove("is-drop-b", "is-drop-a"));
+    n.addEventListener("drop", (e) => { if (tabDrag == null) return; e.preventDefault(); const r = n.getBoundingClientRect(); const to = Number(n.dataset.i) + (e.clientX >= r.left + r.width / 2 ? 1 : 0); moveTab(tabDrag, to); tabDrag = null; });
+    n.addEventListener("dragend", (e) => { const from = tabDrag; tabDrag = null; box.querySelectorAll(".is-dragging,.is-drop-b,.is-drop-a").forEach((x) => x.classList.remove("is-dragging", "is-drop-b", "is-drop-a")); if (from != null && droppedOutside(e)) tearOffTab(from, e.screenX, e.screenY); });
   });
   box.querySelectorAll(".cx-tab-x").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); closeTab(Number(b.dataset.x)); }));
   const a = box.querySelector(".is-active"); if (a) a.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -90,12 +104,13 @@ async function show() {
   else if (l === "dcchecks") cleanup = renderDcChecksView(content);
   else if (l === "todo" || l.startsWith("todo:")) cleanup = renderTodoView(content, { sel: l.startsWith("todo:") ? l.slice(5) : null });
   else if (l === "lore" || l.startsWith("lore:")) cleanup = renderLoreView(content, { focus: l.startsWith("lore:") ? l.slice(5) : null });
+  else if (l === "concepts" || l.startsWith("concepts:")) cleanup = renderConceptsView(content, { focus: l.startsWith("concepts:") ? l.slice(9) : null });
   else if (l === "trash") cleanup = renderTrashView(content);
   else if (l === "synced") cleanup = renderSyncedManager(content);
   else if (l === "timeline" || l.startsWith("timeline:")) cleanup = renderTimelineView(content, { timelineId: l.startsWith("timeline:") ? l.slice(9) : null });
   else if (l === "atlas" || l.startsWith("atlas:")) { const host = document.createElement("div"); host.className = "cx-atlashost"; content.appendChild(host); cleanup = renderAtlas(host, l.slice(6) || null); }
   else if (l.startsWith("encounters:")) renderEncounterView(content, l.slice(11));
-  else if (l.startsWith("type:")) renderType(content, l.slice(5));
+  else if (l.startsWith("type:")) cleanup = renderType(content, l.slice(5));
   else { const host = document.createElement("div"); host.className = "cx-pagehost"; content.appendChild(host); view = new PageView(host, l, { onSearch: () => openSearchNow(), readOnly: readMode }); }
   drawTabs(); drawSidebar(); persist(); drawIdeasBadge(); api.setCurrent((currentTarget() || {}).id || null).catch(() => {});
   if (rightPanel === "ideas") openIdeasPanel();
@@ -113,6 +128,25 @@ function openPage(id, opts = {}) {
 }
 cx.openPage = openPage;
 function switchTab(i) { if (i === active) return; active = i; show(); }
+let tabDrag = null;
+/** Move tab `from` so that it ends up at position `to` (0..n, in the list as it is now). */
+function moveTab(from, to) {
+  if (from == null || from < 0 || from >= tabs.length) return; const t = tabs[from]; const cur = tabs[active]; tabs.splice(from, 1); tabs.splice(to > from ? to - 1 : to, 0, t); active = tabs.indexOf(cur); show();
+}
+/** After a tab drag: did it end outside the top bar (below it, or outside the window)? Screen coordinates are used, because the drop point of a drag that leaves the window is not reliable otherwise. */
+function droppedOutside(e) {
+  const bar = $("#topbar"); if (!bar) return false; if (e.screenX === 0 && e.screenY === 0 && e.clientX === 0 && e.clientY === 0) return false; // some platforms report 0,0 for an aborted drag
+  const frameTop = window.outerHeight - window.innerHeight - 4; // title bar / menu of the window (borders are small)
+  const x = e.screenX - window.screenX, y = e.screenY - window.screenY - Math.max(0, frameTop); const r = bar.getBoundingClientRect();
+  return x < 0 || x > window.innerWidth || y < r.top - 6 || y > r.bottom + 10;
+}
+/** Open a tab in a window of its own (desktop app) and close it here. In a plain browser: a new browser tab at the same place. */
+async function tearOffTab(i, x, y) {
+  if (tabs.length < 2 || !tabs[i]) return; const l = loc(tabs[i]);
+  let ok = false; try { const r = await fetch("/api/window", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ loc: l, x, y }) }); ok = r.ok; } catch (e) { ok = false; }
+  if (!ok) { const q = new URLSearchParams(location.search); q.set("tab", l); q.set("win", String(Date.now() % 100000)); window.open(location.pathname + "?" + q.toString(), "_blank"); }
+  closeTab(i);
+}
 function closeTab(i) {
   if (tabs.length === 1) { tabs[0] = { hist: ["home"], i: 0 }; active = 0; return show(); }
   tabs.splice(i, 1); if (active >= tabs.length) active = tabs.length - 1; else if (i < active) active--; show();
@@ -128,11 +162,12 @@ function renderHome(box) {
     <div class="cx-home-sub">${cx.pages.size} pages</div>
     <div class="cx-home-tiles">${Object.keys(TYPES).filter((k) => counts[k] && !ENCOUNTER_TYPES.includes(k)).map((k) => `<a href="#" class="cx-tile" data-type="${k}"><span class="cx-tag cx-tag-${TYPES[k].color}">${esc(TYPES[k].label)}</span><span class="cx-tile-n">${counts[k]}</span></a>`).join("")}</div>
     <h2>Recently edited</h2><div class="cx-backlinks-list">${recent.map((p) => `<a href="#" data-id="${p.id}">${pageIconHtml(p)} ${esc(p.title || "Untitled")}<span class="cx-tag cx-tag-${(TYPES[p.type] || TYPES.page).color}">${esc((TYPES[p.type] || TYPES.page).label)}</span></a>`).join("")}</div></div>`;
-  const tools = document.createElement("div"); tools.className = "cx-home-tools"; tools.innerHTML = `<h2>Tools</h2><div class="cx-tool"><div><b>Detect sections</b><div class="cx-dim">Top-level toggles whose title names a section – “Appearance”, “History”, “Secrets”, “Dialog” … or the German ones (“Visuell”, “Historie”, “Geheim”, …) – become sections with a role, so they can be found, folded and deep-linked. Only adds the role; nothing else changes. A backup snapshot is kept per page.</div></div><button type="button" class="cx-btn" data-tool="detect">Preview…</button></div><div class="cx-tool"><div><b>Convert old stats to stat blocks</b><div class="cx-dim">Stats sections that only hold text (a pasted D&amp;D Beyond block, notes from a book) become real stat blocks. Sections that already have a stat block, and text that does not read like a stat block, are left alone. A backup snapshot is kept per page.</div></div><button type="button" class="cx-btn" data-tool="stats">Preview…</button></div><div class="cx-tool"><div><b>Tag by location</b><div class="cx-dim">Gives every place, and every NPC / monster / item located in a place, a tag with the name of its location (the top place of its chain, or its own place). Optional: the type pages can also group by <i>Location (nested)</i> without any tags. A backup snapshot is kept per page.</div></div><button type="button" class="cx-btn" data-tool="tagloc">Preview…</button></div><div class="cx-tool"><div><b>:kurator: Export to Kurator</b><div class="cx-dim">Pick a place: it is sent together with the places inside it and the NPCs located there (sections, stat blocks, pictures). Timeline milestones as checkpoints are optional and off by default.</div></div><button type="button" class="cx-btn" data-tool="export">Choose a place…</button></div><div class="cx-tool"><div><b>:kurator: Import from Kurator</b><div class="cx-dim">Open a package file Kurator wrote. You review every change (Kodex ⇄ Kurator side by side) before anything is written; nothing is deleted. Packages that Kurator pushes while Kodex is open (or drops into your return folder) show up in the sidebar.</div></div><button type="button" class="cx-btn" data-tool="kfile">Choose a file…</button></div><div class="cx-tool"><div><b>:folders: Import from Notion</b><div class="cx-dim">Turn a Notion export (<i>Export › Everything › HTML</i>, unzipped) into a new Kodex campaign: pages, formatting, links, pictures and tags come along. Your current campaign is left untouched – you choose a new, empty folder for the import.</div></div><button type="button" class="cx-btn" data-tool="notion">Choose a folder…</button></div>`;
+  const tools = document.createElement("div"); tools.className = "cx-home-tools"; tools.innerHTML = `<h2>Tools</h2><div class="cx-tool"><div><b>Detect sections</b><div class="cx-dim">Top-level toggles whose title names a section – “Appearance”, “History”, “Secrets”, “Dialog” … or the German ones (“Visuell”, “Historie”, “Geheim”, …) – become sections with a role, so they can be found, folded and deep-linked. Only adds the role; nothing else changes. A backup snapshot is kept per page.</div></div><button type="button" class="cx-btn" data-tool="detect">Preview…</button></div><div class="cx-tool"><div><b>Convert old stats to stat blocks</b><div class="cx-dim">Stats sections that only hold text (a pasted D&amp;D Beyond block, notes from a book) become real stat blocks. Sections that already have a stat block, and text that does not read like a stat block, are left alone. A backup snapshot is kept per page.</div></div><button type="button" class="cx-btn" data-tool="stats">Preview…</button></div><div class="cx-tool"><div><b>Split an old Concepts page</b><div class="cx-dim">Every top-level toggle of a long “Concepts” page becomes its own concept page (in the Concepts folder) with a suggested category. You can change the category per row first. Your original page is not touched, and running it again skips what was already made.</div></div><button type="button" class="cx-btn" data-tool="splitc">Preview…</button></div><div class="cx-tool"><div><b>Tag by location</b><div class="cx-dim">Gives every place, and every NPC / monster / item located in a place, a tag with the name of its location (the top place of its chain, or its own place). Optional: the type pages can also group by <i>Location (nested)</i> without any tags. A backup snapshot is kept per page.</div></div><button type="button" class="cx-btn" data-tool="tagloc">Preview…</button></div><div class="cx-tool"><div><b>:kurator: Export to Kurator</b><div class="cx-dim">Pick a place: it is sent together with the places inside it and the NPCs located there (sections, stat blocks, pictures). Timeline milestones as checkpoints are optional and off by default.</div></div><button type="button" class="cx-btn" data-tool="export">Choose a place…</button></div><div class="cx-tool"><div><b>:kurator: Import from Kurator</b><div class="cx-dim">Open a package file Kurator wrote. You review every change (Kodex ⇄ Kurator side by side) before anything is written; nothing is deleted. Packages that Kurator pushes while Kodex is open (or drops into your return folder) show up in the sidebar.</div></div><button type="button" class="cx-btn" data-tool="kfile">Choose a file…</button></div><div class="cx-tool"><div><b>:folders: Import from Notion</b><div class="cx-dim">Turn a Notion export (<i>Export › Everything › HTML</i>, unzipped) into a new Kodex campaign: pages, formatting, links, pictures and tags come along. Your current campaign is left untouched – you choose a new, empty folder for the import.</div></div><button type="button" class="cx-btn" data-tool="notion">Choose a folder…</button></div>`;
   box.querySelector(".cx-home").appendChild(tools);
   tools.querySelector("[data-tool=detect]").onclick = () => detectSectionsDialog();
   tools.querySelector("[data-tool=stats]").onclick = () => convertStatsDialog();
   tools.querySelector("[data-tool=tagloc]").onclick = () => tagLocationsDialog();
+  tools.querySelector("[data-tool=splitc]").onclick = () => splitConceptsDialog();
   tools.querySelector("[data-tool=kfile]").onclick = () => importKuratorFile();
   tools.querySelector("[data-tool=notion]").onclick = async () => { const r = await fetch("/api/import-notion", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); if (!r.ok) { const j = await r.json().catch(() => ({})); cx.toast(j.error || "The Notion import is part of the desktop app."); } };
   tools.querySelector("[data-tool=export]").onclick = async () => { const id = await pickPage({ title: "Export which place?", filter: (p) => isPlace(p.type) }); if (id) openExportDialog(id); };
@@ -151,6 +186,29 @@ async function detectSectionsDialog() {
   box.querySelector("[data-x]").onclick = close;
   box.querySelector("[data-apply]").onclick = async () => { box.querySelector("[data-apply]").disabled = true; const d = await call(true); box.innerHTML = `<div class="cx-modal-title">Done</div><div>${d.sections} sections on ${d.pages} pages. Open pages show them after reopening.</div><div class="cx-modal-actions"><button type="button" class="cx-btn cx-btn-primary" data-x>OK</button></div>`; box.querySelector("[data-x]").onclick = close; };
 }
+/** "Split an old Concepts page": pick the page, preview one concept per top-level toggle with its suggested category (changeable), then make them. */
+async function splitConceptsDialog() {
+  const guess = [...cx.pages.values()].find((p) => p.type !== "concept" && /^(konzepte|concepts)$/i.test(String(p.title || "").trim()));
+  const sourceId = guess ? guess.id : await pickPage({ title: "Which page holds the concepts (one toggle each)?" }); if (!sourceId) return;
+  const call = (body) => fetch("/api/tools/split-concepts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sourceId, ...body }) }).then((r) => r.json());
+  const wrap = document.createElement("div"); wrap.className = "cx-modal-wrap"; wrap.innerHTML = `<div class="cx-modal cx-fill"><div class="cx-modal-title">Split an old Concepts page</div><div class="cx-dim">Reading the page…</div></div>`; document.body.appendChild(wrap);
+  const close = () => wrap.remove(); wrap.addEventListener("mousedown", (e) => { if (e.target === wrap) close(); }); wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  const box = wrap.querySelector(".cx-modal"); const r = await call({});
+  const todo = (r.items || []).filter((i) => !i.existing);
+  if (!r.items || !r.items.length) { box.innerHTML = `<div class="cx-modal-title">Split an old Concepts page</div><div class="cx-dim">Nothing to do: this page has no toggle with text inside.</div><div class="cx-modal-actions"><button type="button" class="cx-btn cx-btn-primary" data-x>OK</button></div>`; box.querySelector("[data-x]").onclick = close; return; }
+  const opts = (sel) => `<option value="">Unsorted</option>${r.cats.filter((c) => !c.parent).map((c) => `<option value="${esc(c.id)}"${c.id === sel ? " selected" : ""}>${esc(c.name)}</option>`).join("")}`;
+  box.innerHTML = `<div class="cx-modal-title">Split “${esc(r.source.title || "Untitled")}”</div><div><b>${todo.length}</b> concept${todo.length === 1 ? "" : "s"} can be made${r.items.length > todo.length ? ` (${r.items.length - todo.length} already exist and are skipped)` : ""}. One level only: make sub-categories yourself afterwards and drag concepts into them.</div>
+    <div class="cx-conv-list">${r.items.map((i) => `<div class="cx-conv-row" data-i="${i.index}"><input type="checkbox" data-on ${i.existing ? "disabled" : "checked"}> <span class="cx-split-t">${esc(i.title)}</span> <span class="cx-dim">${i.chars} characters</span> ${i.existing ? `<span class="cx-dim">already made</span>` : `<select class="cx-split-cat">${opts(i.cat)}</select>`}</div>`).join("")}</div>
+    <div class="cx-modal-actions"><span class="cx-spacer"></span><button type="button" class="cx-btn" data-x>Cancel</button><button type="button" class="cx-btn cx-btn-primary" data-apply${todo.length ? "" : " disabled"}>Make the concepts</button></div>`;
+  box.querySelector("[data-x]").onclick = close;
+  box.querySelector("[data-apply]").onclick = async (e) => {
+    e.target.disabled = true; const choices = {};
+    box.querySelectorAll(".cx-conv-row").forEach((row) => { const on = row.querySelector("[data-on]"); if (!on || on.disabled) return; const sel = row.querySelector(".cx-split-cat"); choices[row.dataset.i] = on.checked ? { cat: sel ? sel.value : "" } : { skip: true }; });
+    const d = await call({ apply: true, choices }); await cx.reloadPages(); drawSidebar();
+    box.innerHTML = `<div class="cx-modal-title">Done</div><div>${d.made} concept page${d.made === 1 ? "" : "s"} made in the Concepts folder.</div><div class="cx-modal-actions"><span class="cx-spacer"></span><button type="button" class="cx-btn cx-btn-primary" data-go>Open Concepts</button></div>`;
+    box.querySelector("[data-go]").onclick = () => { close(); openPage("concepts"); };
+  };
+}
 /** Bulk "Convert old stats": dry run first (what becomes a stat block, what cannot be read), then apply. */
 async function convertStatsDialog() {
   const call = (apply) => fetch("/api/tools/convert-stats", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apply }) }).then((r) => r.json());
@@ -164,7 +222,7 @@ async function convertStatsDialog() {
     <div class="cx-conv-list">${ok.map(row).join("")}${bad.length ? `<div class="cx-dim" style="margin-top:8px">Not readable</div>` + bad.map(row).join("") : ""}</div>
     <div class="cx-modal-actions"><span class="cx-spacer"></span><button type="button" class="cx-btn" data-x>${r.converted ? "Cancel" : "Close"}</button>${r.converted ? `<button type="button" class="cx-btn cx-btn-primary" data-apply>Convert</button>` : ""}</div>`;
   box.querySelector("[data-x]").onclick = close;
-  box.querySelectorAll("[data-open]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); close(); openPage(a.dataset.open); }));
+  box.querySelectorAll("[data-open]:not(.cx-toggle)").forEach((a) => (a.onclick = (e) => { e.preventDefault(); close(); openPage(a.dataset.open); }));
   const ap = box.querySelector("[data-apply]"); if (ap) ap.onclick = async () => { ap.disabled = true; const d = await call(true); box.innerHTML = `<div class="cx-modal-title">Done</div><div>${d.converted} stat block${d.converted === 1 ? "" : "s"} on ${d.pages} page${d.pages === 1 ? "" : "s"}. Open pages show them after reopening. Each page has a backup snapshot from before.</div><div class="cx-modal-actions"><button type="button" class="cx-btn cx-btn-primary" data-x>OK</button></div>`; box.querySelector("[data-x]").onclick = close; };
 }
 /** Bulk "Tag by location": choose the level, preview what gets which tag, then apply. */
@@ -212,19 +270,31 @@ function renderType(box, type, opts = {}) {
   const ownNew = !!opts.onNew; const newLabel = opts.newLabel || "New " + ((TYPES[type] || { label: type }).label || type).toLowerCase();
   const host = document.createElement("div"); host.className = "cx-home cx-typehome"; host.innerHTML = `<div class="cx-type-head"><h1>${esc(label)}</h1>${ownNew ? "" : `<button type="button" class="cx-btn cx-btn-primary" data-type-new>＋ ${esc(newLabel)}</button>`}</div>${opts.header || ""}`;
   if (!ownNew) host.querySelector("[data-type-new]").onclick = () => createInTypeGroup(type);
+  let stopTodos = null; if (!ownNew && cx.target("type:" + type)) { const strip = document.createElement("div"); strip.className = "cx-pgtodo"; host.appendChild(strip); stopTodos = renderPageTodos(strip, "type:" + type); } // open to-dos that belong to this whole type
   const body = document.createElement("div"); host.appendChild(body); wrap.appendChild(host); box.appendChild(wrap);
   const persist = saveSettingsSoon;
   mountCover(coverHost, { get: () => covers[type] || null, set: (c) => { if (c) covers[type] = c; else delete covers[type]; persist(); } });
   renderDatabase(body, { databaseId: "", title: "", view: saved.view, groupBy: saved.groupBy, opts: saved.opts, filters: [{ property: "Type", type: "is", condition: type }], onNew: opts.onNew || (() => createInTypeGroup(type)), newLabel: opts.newLabel || newLabel }, (patch) => { settings[type] = patch; persist(); });
+  return () => { if (stopTodos) stopTodos(); };
 }
 let kuratorPending = [];
 let settingsTimer = null;
 function saveSettingsSoon() { clearTimeout(settingsTimer); settingsTimer = setTimeout(() => { settingsTimer = null; api.saveSettings(cx.settings).catch(() => {}); }, 250); }
+// Middle click on a link opens it in a new tab. Every link already knows Ctrl+click = new tab, so the middle click is turned into one
+// (a link that handles the middle button itself – sidebar pages, database cards, tabs – has already called preventDefault and is left alone).
+const LINKISH = 'a, .cx-mention, [data-open]:not(.cx-toggle), [data-nav], [data-page], [data-openpage], [data-src], a[data-type], [data-full], [data-id].cx-rel';
+document.addEventListener("mousedown", (e) => { if (e.button === 1 && e.target.closest && e.target.closest(LINKISH) && !e.target.closest(".cx-tab")) e.preventDefault(); }, true); // no auto-scroll cursor
+document.addEventListener("auxclick", (e) => {
+  if (e.button !== 1 || e.defaultPrevented) return; const el = e.target.closest && e.target.closest(LINKISH); if (!el || el.closest(".cx-tab, .cx-search-wrap")) return;
+  if (el.tagName === "A" && el.getAttribute("href") && !el.getAttribute("href").startsWith("#")) return; // a real web link: the browser / shell decides
+  e.preventDefault(); el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true, view: window }));
+});
 // a change made just before the window closes must not get lost
 window.addEventListener("beforeunload", () => { if (settingsTimer) { clearTimeout(settingsTimer); settingsTimer = null; api.saveSettings(cx.settings).catch(() => {}); } });
 
 // ---------------------------------------------------------------- sidebar
 const expanded = new Set(store.get("expanded", []));
+cx.expandInSidebar = (id) => { if (expanded.has(id)) return; expanded.add(id); store.set("expanded", [...expanded]); drawSidebar(); }; // show the children of a page in the sidebar (a sub page was just made)
 let sideFilter = "";
 /** Sidebar multi-selection (Ctrl/Cmd-click toggles, Shift-click selects a range) and drag state. */
 const sel = new Set(); let selAnchor = null; let dragIds = null; let dragTemp = false; let hoverTimer = null;
@@ -297,6 +367,7 @@ function drawSidebar() {
     <button type="button" class="cx-side-item${cur === "atlas" || cur.startsWith("atlas:") ? " is-active" : ""}" data-nav="atlas">🪐 Atlas</button>
     <button type="button" class="cx-side-item${cur === "timeline" || cur.startsWith("timeline:") ? " is-active" : ""}" data-nav="timeline">:time-line: Timeline</button>
     <button type="button" class="cx-side-item${cur === "lore" || cur.startsWith("lore:") ? " is-active" : ""}" data-nav="lore">📚 Culture lore</button>
+    <button type="button" class="cx-side-item${cur === "concepts" || cur.startsWith("concepts:") ? " is-active" : ""}" data-nav="concepts">:atom-2: Concepts${counts.concept ? `<span class="cx-side-n">${counts.concept}</span>` : ""}</button>
     <button type="button" class="cx-side-item${cur === "todo" || cur.startsWith("todo:") ? " is-active" : ""}" data-nav="todo">☑️ To-do${todoOpen() ? ` <span class="cx-side-n">${todoOpen()}</span>` : ""}</button>
     <button type="button" class="cx-side-item${cur === "ideas" ? " is-active" : ""}" data-nav="ideas">💡 Ideas${cx.openIdeaCount() ? ` <span class="cx-side-n">${cx.openIdeaCount()}</span>` : ""}</button>
     <button type="button" class="cx-side-item${cur === "names" ? " is-active" : ""}" data-nav="names">:user: NPC names</button>
@@ -457,8 +528,10 @@ async function openPeek(id) {
   box.hidden = false; document.body.classList.add("has-peek");
   box.innerHTML = `<div class="cx-peek-bar"><button type="button" id="peek-full" class="cx-btn cx-btn-primary" title="Open this page full screen in the current tab">Open page</button><button type="button" id="peek-open" class="cx-link" title="Open in a new tab">New tab ↗</button><span class="cx-spacer"></span><button type="button" id="peek-close" class="cx-iconbtn" title="Close (Esc)">×</button></div><div class="cx-peek-body"></div>`;
   const body = box.querySelector(".cx-peek-body");
-  peekView = new PageView(body, id, { peek: true, onSearch: () => openSearchNow() });
-  window.dispatchEvent(new CustomEvent("cx-peek", { detail: id }));
+  const isLore = String(id).startsWith("lore:"); // a lore item (not a page): read-only text in the side panel
+  peekView = isLore ? mountLorePeek(body, id.slice(5)) : new PageView(body, id, { peek: true, onSearch: () => openSearchNow() });
+  if (isLore) { box.querySelector("#peek-full").textContent = "Open in Lore"; box.querySelector("#peek-full").title = "Show this on the Lore page"; }
+  window.dispatchEvent(new CustomEvent("cx-peek", { detail: isLore ? null : id }));
   box.querySelector("#peek-close").onclick = closePeek;
   box.querySelector("#peek-full").onclick = async () => { await closePeek(); openPage(id); };
   box.querySelector("#peek-open").onclick = async () => { await closePeek(); openPage(id, { newTab: true }); };
@@ -469,7 +542,7 @@ async function closePeek() { if (peekView) { await peekView.destroy(); peekView 
 /** The page the user is "on": an open page, or the place shown in the Atlas. null on Home / lists / Inbox. */
 function currentTarget() {
   const l = loc(); const id = l.startsWith("atlas:") ? l.slice(6) : l;
-  const m = cx.pages.get(id); return m ? { id: m.id, title: m.title || "Untitled" } : null;
+  const m = cx.target(id); return m ? { id: m.id, title: m.title || "Untitled", isType: !!m.isType } : null; // a page, or a type overview (ideas and to-dos can belong to a whole type)
 }
 /** Open to-dos in the Inbox and in active lists (sidebar badge). */
 function todoOpen() { const t = cx.todos; let n = 0; for (const i of t.items) if (TD.isTask(i) && !i.done && (i.list === TD.INBOX || t.lists.some((l) => l.id === i.list && !l.archived))) n++; return n; }
@@ -480,7 +553,7 @@ function drawTodoChip() {
   b.querySelector(".cx-cal-label").textContent = label; b.classList.toggle("has-next", !!nd); b.title = nd ? `${nd.title} · ${TD.fmtDate(nd.date)} – click for the calendar` : "Calendar & session dates";
 }
 function drawIdeasBadge() {
-  const b = $("#btn-ideas"); if (!b) return; const t = currentTarget(); const n = t ? cx.ideasOf(t.id).length : cx.ideasOf(null).length;
+  const b = $("#btn-ideas"); if (!b) return; const t = currentTarget(); const n = (t ? cx.ideasOf(t.id) : cx.ideasOf(null)).filter((i) => i.kind !== "later").length; // parked ideas do not count
   const badge = b.querySelector(".cx-badge"); badge.textContent = n; badge.hidden = !n; b.classList.toggle("is-on", rightPanel === "ideas");
   b.title = `Ideas (${labelOf("ideasPanel")}) – ${t ? "this page" : "Inbox"}: ${n} open`;
 }
@@ -549,18 +622,18 @@ function openSearchNow(start = "wide") {
  * elsewhere (title, a dialog, the ideas panel) the one they were last in. `cursor` tells whether a cursor position really exists.
  */
 let lastEd = null;
-const pageEditorOk = (e) => !!e && !e.isDestroyed && e.isEditable && document.contains(e.view.dom) && (e === (view && view.editor) || !!e.view.dom.closest(".cx-pcard"));
+const pageEditorOk = (e) => !!e && !e.isDestroyed && e.isEditable && document.contains(e.view.dom) && (e === (view && view.editor) || !!e.view.dom.closest(".cx-pcard, .cx-cv-ed"));
 document.addEventListener("focusin", (e) => { const pm = e.target && e.target.closest && e.target.closest(".ProseMirror"); if (pm && pm.editor && pageEditorOk(pm.editor)) lastEd = pm.editor; }, true);
 function writingTarget() {
   const act = document.activeElement; const pm = act && act.closest && act.closest(".ProseMirror"); const here = pm && pm.editor;
   const ed = pageEditorOk(here) ? here : pageEditorOk(lastEd) ? lastEd : null;
-  if (ed) { const owner = ed.options && ed.options.cxOwner ? cx.pages.get(ed.options.cxOwner) : view && view.page; return { ed, cursor: true, card: ed !== view.editor, pageId: (owner && owner.id) || (view && view.id), type: (owner && owner.type) || "page" }; }
-  return view && view.editor && !view.editor.isDestroyed ? { ed: view.editor, cursor: false, card: false, pageId: view.id, type: view.page.type } : null;
+  if (ed) { const owner = ed.options && ed.options.cxOwner ? cx.pages.get(ed.options.cxOwner) : view && view.page; return { ed, cursor: true, card: ed !== (view && view.editor), pageId: (owner && owner.id) || (view && view.id), type: (owner && owner.type) || "page" }; }
+  return view && view.editor && !view.editor.isDestroyed && view.page ? { ed: view.editor, cursor: false, card: false, pageId: view.id, type: view.page.type } : null;
 }
 /** Alt+N: pick (or add) an NPC name and put it at the cursor – or into the title when the page has none yet. */
 async function insertNpcName() {
   const t = writingTarget(); if (!t) return; const ed = t.ed;
-  const pg = t.card ? (await api.page(t.pageId).catch(() => null)) || { id: t.pageId } : view.page;
+  const pg = t.card || !view || !view.page ? (await api.page(t.pageId).catch(() => null)) || { id: t.pageId } : view.page;
   const r = await openNamePicker({ pageId: pg.id, folk: pageFolk(pg), allowTitle: !t.card }); if (!r) { ed.commands.focus(); return; }
   if (r.asTitle) { const el = document.querySelector(".cx-title"); if (el) { el.textContent = r.name; el.dispatchEvent(new Event("input", { bubbles: true })); } ed.commands.focus(); }
   else ed.chain().focus().insertContent(r.name).run();
@@ -572,7 +645,14 @@ async function addSectionHere() {
   const r = await pickRole({ title: range ? "Put the selected text into a section" : "Add a section", prefer: cx.template(type), extras: range ? [] : [{ id: "@cultureRef", icon: "🎎", label: "Culture reference…", hint: "a link to culture lore", keywords: "culture lore reference link kultur" }] }); if (!r) { ed.commands.focus(); return; }
   if (r === "@cultureRef") { const l = await pickLore({}); if (!l) { ed.commands.focus(); return; } ed.chain().focus().insertContent([{ type: "cultureRef", attrs: { id: l.id, title: l.title } }, { type: "text", text: " " }]).run(); return; }
   if (range && ed.state.doc.content.size >= range.to && wrapInSection(ed, r, range) != null) return;
-  insertSection(ed, r, { at: t.cursor ? "cursor" : cx.template(type).includes(r) ? "template" : "end", type });
+  let attrs = null;
+  if (r === "dialog" && t.cursor && sel.empty && sel.$from.parent.isTextblock && sel.$from.parent.content.size === 0) { // Dialog on an empty line: say right away who speaks (Esc = add it without a speaker)
+    const npc = await pickPage({ title: "Who speaks these lines?", filter: (p) => p.type === "npc" });
+    if (npc) attrs = { who: npc, kkey: "d_" + Math.random().toString(36).slice(2, 10) };
+    if (ed.isDestroyed) return;
+  }
+  if (r === "dialog" && !attrs && type !== "npc") attrs = { kkey: "d_" + Math.random().toString(36).slice(2, 10) }; // a Dialog section on a place always has its stable key (Kurator export), speaker or not
+  insertSection(ed, r, { at: t.cursor ? "cursor" : cx.template(type).includes(r) ? "template" : "end", type, attrs });
 }
 function setRead(v) { readMode = v; store.set("read", v); document.body.classList.toggle("read-mode", v); if (view) view.setReadOnly(v); $("#btn-read").classList.toggle("is-on", v); }
 
@@ -589,10 +669,11 @@ function wire() {
 
   // one table: shortcut id -> action (key specs live in shortcuts.js and can be overridden in codex.json)
   const actions = {
+    searchConcepts: () => { const inViewer = cx.conceptsFocusSearch && (loc() === "concepts" || loc().startsWith("concepts:")); if (inViewer && !(document.activeElement && document.activeElement.matches && document.activeElement.matches(".cx-cv-q"))) cx.conceptsFocusSearch(); else if (inViewer) openSearchNow("lore"); else openSearchNow("concepts"); }, // Alt+K: concepts; again: culture lore
     searchWide: () => openSearchNow("wide"), searchPage: () => openSearchNow("page"), quickOpen: () => openSearchNow(),
     back: () => back(-1), forward: () => back(1), newTab: () => newTab(), closeTab: () => closeTab(active), sidebar: () => $("#btn-side").click(),
     nextTab: () => switchTab((active + 1) % tabs.length), prevTab: () => switchTab((active - 1 + tabs.length) % tabs.length),
-    settings: () => openSettings(), addSection: () => addSectionHere(), npcName: () => insertNpcName(), resolveSelection: () => { const el = document.activeElement && document.activeElement.closest && document.activeElement.closest(".ProseMirror"); const ed = (el && el.editor && !el.editor.isDestroyed && el.editor) || (view && view.editor && !view.editor.isDestroyed ? view.editor : null); if (ed) resolveSelection(ed, { compact: ed !== (view && view.editor) && !ed.options.cxOwner }); }, quickIdea: () => openQuickIdea(), quickTodo: () => openQuickTodo(), pinnedNote: () => { if (cx.todoPin) cx.todoPin.toggle(); }, ideasPanel: () => toggleIdeasPanel(),
+    settings: () => openSettings(), addSection: () => addSectionHere(), blockLink: () => { const t = writingTarget(); if (t) linkBlockHere(t.ed); }, npcName: () => insertNpcName(), resolveSelection: () => { const el = document.activeElement && document.activeElement.closest && document.activeElement.closest(".ProseMirror"); const ed = (el && el.editor && !el.editor.isDestroyed && el.editor) || (view && view.editor && !view.editor.isDestroyed ? view.editor : null); if (ed) resolveSelection(ed, { compact: ed !== (view && view.editor) && !ed.options.cxOwner }); }, quickIdea: () => openQuickIdea(), quickTodo: () => openQuickTodo(), pinnedNote: () => { if (cx.todoPin) cx.todoPin.toggle(); }, ideasPanel: () => toggleIdeasPanel(),
     subpage: async () => {
       if (!view || !view.editor) return;
       // Notion: a new sub page, with a link block left behind in the parent
@@ -615,9 +696,10 @@ function wire() {
   startIconizer();
   const ws = await api.workspace();
   cx.settings = ws.settings || {}; cx.settings.name = ws.name;
+  applyKindColors();
   for (const m of ws.pages) cx.pages.set(m.id, m);
   // drop tabs pointing at pages that no longer exist
-  for (const t of tabs) { t.hist = t.hist.filter((l) => l === "home" || l === "ideas" || l === "names" || l === "dcchecks" || l === "todo" || l.startsWith("todo:") || l === "trash" || l === "synced" || l === "timeline" || l.startsWith("timeline:") || l === "lore" || l.startsWith("lore:") || l === "atlas" || l.startsWith("type:") || (l.startsWith("encounters:") && !!ENC_VIEWS[l.slice(11)]) || (l.startsWith("atlas:") ? cx.pages.has(l.slice(6)) : cx.pages.has(l))); if (!t.hist.length) t.hist = ["home"]; t.i = Math.min(t.i, t.hist.length - 1); }
+  for (const t of tabs) { t.hist = t.hist.filter((l) => l === "home" || l === "ideas" || l === "names" || l === "dcchecks" || l === "todo" || l.startsWith("todo:") || l === "trash" || l === "synced" || l === "timeline" || l.startsWith("timeline:") || l === "lore" || l.startsWith("lore:") || l === "concepts" || l.startsWith("concepts:") || l === "atlas" || l.startsWith("type:") || (l.startsWith("encounters:") && !!ENC_VIEWS[l.slice(11)]) || (l.startsWith("atlas:") ? cx.pages.has(l.slice(6)) : cx.pages.has(l))); if (!t.hist.length) t.hist = ["home"]; t.i = Math.min(t.i, t.hist.length - 1); }
   cx.ideas = await api.ideas().catch(() => []);
   cx.loadDcChecks();
   await cx.refreshTimelines(); await cx.refreshNames(); cx.refreshLore();

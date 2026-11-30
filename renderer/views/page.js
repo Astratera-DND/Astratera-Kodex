@@ -11,6 +11,7 @@ import * as ENC from "../../src/encounters.js";
 import * as LS from "../../src/lifespan.js";
 import { docText } from "../../src/docText.js";
 import { pickIcon } from "./iconPicker.js";
+import { chooseCategory } from "./concepts.js";
 
 const SAVE_MS = 700;
 const live = new Set(); // open page views, flushed on unload
@@ -147,6 +148,7 @@ export class PageView {
     box.innerHTML = `<label class="cx-meta-row"><span class="cx-meta-key">Type</span><span class="cx-typechip cx-tag-${t.color}"><select class="cx-type">${typeOpts}</select></span></label>
       <div class="cx-meta-row"><span class="cx-meta-key">Tags</span><span class="cx-taglist">${(pg.tags || []).map((x, i) => `<span class="cx-tag cx-tag-${x.color || cx.tagColor(x.label) || "gray"}">${esc(x.label)}<button type="button" class="cx-tag-x" data-i="${i}" title="Remove">×</button></span>`).join("")}<input class="cx-tag-input" list="cx-taglist-all" placeholder="${(pg.tags || []).length ? "" : "Add tag…"}" /></span></div>
       ${pg.type === "npc" ? this.profileRows() : ""}
+      ${pg.type === "concept" ? this.conceptRow() : ""}
       ${this.placeRows()}
       ${(pg.props || []).length ? `<button type="button" class="cx-link cx-propsbtn">${(pg.props || []).length} properties ▸</button>` : ""}`;
     let dl = document.getElementById("cx-taglist-all");
@@ -162,11 +164,23 @@ export class PageView {
     box.querySelectorAll(".cx-rel").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); cx.openPage(a.dataset.id, { newTab: e.ctrlKey || e.metaKey }); }));
     this.wirePlaceRows(box);
     this.wireProfile(box);
+    this.wireConcept(box);
     const pb = box.querySelector(".cx-propsbtn"); const props = this.root.querySelector(".cx-props");
     if (pb) pb.onclick = () => { props.hidden = !props.hidden; pb.textContent = `${pg.props.length} properties ${props.hidden ? "▸" : "▾"}`; if (!props.hidden) props.innerHTML = pg.props.map((p) => `<div class="cx-prop"><span class="cx-meta-key">${esc(p.name)}</span><span>${Array.isArray(p.value) ? p.value.map((v) => esc(typeof v === "object" ? v.label || v.title || JSON.stringify(v) : v)).join(", ") : esc(typeof p.value === "object" && p.value ? JSON.stringify(p.value) : p.value)}</span></div>`).join(""); };
   }
 
 
+
+  // ---------------------------------------------------------------- concept: its category (the Concepts viewer groups by it)
+  conceptRow() {
+    const info = cx.conceptInfo({ type: "concept", conceptCat: this.page.conceptCat }); if (!info) return "";
+    return `<div class="cx-meta-row"><span class="cx-meta-key">Category</span><span class="cx-taglist"><button type="button" class="cx-cv-chip cx-concept-cat" data-c="${info.color}"${this.readOnly ? " disabled" : ""} title="Choose the category">${esc(info.label)}</button><button type="button" class="cx-link cx-concept-open">Show in Concepts ▸</button></span></div>`;
+  }
+  wireConcept(box) {
+    const b = box.querySelector(".cx-concept-cat"), o = box.querySelector(".cx-concept-open"); if (!b) return;
+    b.onclick = async () => { const r = b.getBoundingClientRect(); const c = await chooseCategory(r.left, r.bottom + 2, { current: this.page.conceptCat || null, title: "Category" }); if (c === undefined) return; if (c) this.page.conceptCat = c; else delete this.page.conceptCat; this.metaChanged(); this.drawMeta(); };
+    if (o) o.onclick = () => cx.openPage("concepts:" + (this.page.conceptCat || ""));
+  }
 
   // ---------------------------------------------------------------- NPC profile: Race (a Folk or Monster page) and Age, coloured by the race's lifespan
   raceId() { const r = (this.page.relations || []).find((x) => x.name === "Race"); return r ? r.id : ""; }

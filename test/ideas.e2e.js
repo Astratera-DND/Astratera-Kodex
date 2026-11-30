@@ -103,6 +103,8 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   check("idea made from a selection remembers page and quote", !!withSrc && withSrc.source.pageId === p1 && withSrc.source.quote === "The baron hides a second", JSON.stringify(withSrc && withSrc.source));
     await page.evaluate((id) => window.codexApp.openPage(id), p2); await page.waitForTimeout(500); await page.click("[data-nav=ideas]"); await page.waitForSelector(".cx-src"); await page.waitForTimeout(300);
   check("Inbox shows a source tag next to the text", (await page.$$eval(".cx-src", (n) => n.map((x) => x.textContent))).some((t) => t.includes("Captain Vex")));
+  check("a 'Later' idea waits in its own fold instead of the main list", (await page.$$(".cx-home.cx-ideas [data-toggle-later]")).length === 1 && !(await page.$$eval(".cx-idea-list > .cx-idea-group .cx-idea-ed, .cx-idea-group .cx-idea-ed", (n) => n.map((x) => x.textContent)).then((a) => a.join("|").includes("The baron hides"))), String(await page.$$eval("[data-toggle-later]", (n) => n.length)));
+  await page.click(".cx-home.cx-ideas [data-toggle-later]"); await page.waitForTimeout(250);
   await page.locator(".cx-idea", { hasText: "The baron hides" }).locator(".cx-src").first().click(); await page.waitForTimeout(1200);
   const jumped = await page.evaluate(() => { const ed = window.codexApp.view && window.codexApp.view.editor; if (!ed) return null; const { from, to } = ed.state.selection; return { text: ed.state.doc.textBetween(from, to), open: ed.state.doc.child(1).attrs.open }; });
   check("clicking the tag opens the page, unfolds the toggle and selects the passage", jumped && jumped.text === "The baron hides a second" && jumped.open === true, JSON.stringify(jumped));
@@ -120,7 +122,7 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   const txt = await page.textContent("#content, .cx-content, body");
   await page.click("[data-kind=later]"); await page.waitForTimeout(300);
   check("Inbox kind filter shows only 'later' notes", (await page.$$eval(".cx-idea-list .cx-idea-ed", (n) => n.map((x) => x.textContent.trim()))).sort().join("|") === "Ask the baron about the ledger|The baron hides a second", await page.$$eval(".cx-idea-list .cx-idea-ed", (n) => n.map((x) => x.textContent.trim())).then((a) => JSON.stringify(a)));
-  await page.click("[data-kind=all]"); await page.waitForTimeout(300);
+  await page.click("[data-kind=later]"); await page.waitForTimeout(300); // clicking the active kind again shows all kinds
   check("Inbox view lists global ideas", txt.includes("mysterious signal") && txt.includes("From the capture window"));
   check("Inbox view shows page ideas with their page", txt.includes("Added from panel") && txt.includes("Captain Vex"));
   await page.screenshot({ path: process.env.SHOT_DIR ? path.join(process.env.SHOT_DIR, "ideas-inbox.png") : "/tmp/ideas-inbox.png" });

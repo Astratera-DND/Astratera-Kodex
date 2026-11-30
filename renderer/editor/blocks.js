@@ -2,14 +2,14 @@
  * Block tools: hover handle ("+" and grip), drag to reorder, block menu, and "drop on the left / right edge of a block
  * to make columns" (works for dragged blocks and for image / audio files dropped from the desktop).
  */
-import { copyBlockLink, nodeWithoutBids } from "./blockLinks.js";
+import { copyBlockLink, nodeWithoutBids, blockText } from "./blockLinks.js";
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { Fragment, Slice } from "@tiptap/pm/model";
 import { api, cx } from "../cx.js";
 import { pickRole, headingsToSections, setSectionHidden } from "../views/sections.js";
 import { roleOfTitle, isHidden } from "../../src/editor/roles.js";
-import { inSynced } from "../views/synced.js";
+import { inSynced, askSyncedName } from "../views/synced.js";
 import { Popup } from "./menus.js";
 import { setBlockType } from "./behaviour.js";
 
@@ -104,8 +104,10 @@ function sideAt(view, e) {
   const dom = view.nodeDOM(target.pos); if (!dom || dom.nodeType !== 1) return null;
   const inner = dom.querySelector(".cx-image-wrap"); const r = (inner || dom).getBoundingClientRect();
   const vr = view.dom.getBoundingClientRect(); const gut = Math.min(36, (r.left - vr.left) || 36);
-  if (e.clientX >= r.left - gut && e.clientX <= r.left + 12) return { side: "left", target, rect: r };
-  if (e.clientX <= r.right + gut && e.clientX >= r.right - 12) return { side: "right", target, rect: r };
+  // an image (or any block narrower than the text column) takes the whole free space beside it; a full-width block the strip along its left / right edge
+  const inside = inner ? 12 : Math.min(28, r.width / 4); const free = inner ? Math.max(gut, vr.right - r.right) : gut;
+  if (e.clientX >= r.left - gut && e.clientX <= r.left + inside) return { side: "left", target, rect: r };
+  if (e.clientX <= r.right + free && e.clientX >= r.right - inside) return { side: "right", target, rect: r };
   return null;
 }
 
@@ -273,7 +275,7 @@ export const BlockTools = Extension.create({
       }
       // synced block: the block moves into the shared store, this page keeps a reference (Duplicate of a synced block = a second reference)
       if (node.type.name !== "sharedBlock" && !inSynced(editor) && !JSON.stringify(node.toJSON()).includes('"sharedBlock"')) {
-        items.push({ title: "Make synced block", icon: "🔗", run: async () => { const n = v.state.doc.nodeAt(pos); if (!n) return; const b = await api.syncedNew({ type: "doc", content: [n.toJSON()] }); cx.syncedCache.set(b.id, b); const at = editor.state.doc.nodeAt(pos); if (!at) return; editor.view.dispatch(editor.state.tr.replaceWith(pos, pos + at.nodeSize, editor.schema.nodes.sharedBlock.create({ id: b.id }))); } });
+        items.push({ title: "Make synced block", icon: "🔗", run: async () => { const n = v.state.doc.nodeAt(pos); if (!n) return; const name = await askSyncedName(blockText(n)); if (name === null) return; const b = await api.syncedNew({ type: "doc", content: [n.toJSON()] }, name); cx.syncedCache.set(b.id, b); const at = editor.state.doc.nodeAt(pos); if (!at) return; editor.view.dispatch(editor.state.tr.replaceWith(pos, pos + at.nodeSize, editor.schema.nodes.sharedBlock.create({ id: b.id }))); } });
       }
       if (node.type.name === "heading") {
         items.push({ title: "Make section…", icon: "§", run: async () => { const guess = roleOfTitle(node.textContent, cx.roles()); const r = await pickRole({ title: "Section role for this heading", prefer: guess ? [guess] : [] }); if (r) { const n = headingsToSections(editor, [{ pos, role: r }]); if (n) cx.toast("Heading and the text below it are now a section"); } } });

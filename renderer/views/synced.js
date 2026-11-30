@@ -77,6 +77,8 @@ export function mountSyncedBlock(dom, id, actions) {
 }
 
 /** True when `editor` is the embedded editor of a synced block (blocks cannot be nested). */
+/** Name for a synced block that is about to be made (null = cancelled; an empty name is allowed). */
+export const askSyncedName = (preset = "") => askText("Name of the new synced block", "e.g. Mara – harbour contact", preset).then((n) => (n === null ? null : n.trim().slice(0, 120)));
 export const inSynced = (editor) => !!(editor && editor.view && editor.view.dom.closest && editor.view.dom.closest(".cx-synced"));
 
 // ---------------------------------------------------------------- version history / unsync everywhere
@@ -146,7 +148,7 @@ export function renderSyncedManager(box) {
     const list = cx.syncedMeta;
     host.innerHTML = `<h1>🔗 Synced blocks</h1><div class="cx-home-sub">Content that lives once and is shown on several pages. Editing it anywhere changes it everywhere. Removing a block from a page never deletes its content – unused blocks stay here until you delete them.</div>
       <div class="cx-sync-rows">${list.map((b) => `<div class="cx-sync-row" data-id="${b.id}"><div class="cx-sync-main"><div class="cx-sync-title">🔗 ${esc(b.name || firstLine(b.text))}${b.refs.length ? "" : ` <span class="cx-tag cx-tag-yellow">unused</span>`}</div>${b.name ? `<div class="cx-dim cx-sync-prev">${esc(firstLine(b.text))}</div>` : ""}<div class="cx-sync-pages">${b.refs.length ? b.refs.map((pid) => { const p = cx.pages.get(pid); return p ? `<a class="cx-rel" href="#" data-open="${p.id}">${esc(p.icon || "📄")} ${esc(p.title || "Untitled")}</a>` : ""; }).join(" ") : `<span class="cx-dim">Not used on any page.</span>`}</div></div><button type="button" class="cx-btn" data-a="history">History</button><button type="button" class="cx-btn" data-a="rename">Rename</button><button type="button" class="cx-btn" data-a="unsyncall" ${b.refs.length ? "" : 'disabled title="Not used on any page"'}>Unsync everywhere</button><button type="button" class="cx-btn cx-btn-danger-ghost" data-a="delete" ${b.refs.length ? 'disabled title="Still used on pages – remove or unsync it there first"' : ""}>Delete</button></div>`).join("") || `<div class="cx-dim cx-trash-empty">No synced blocks yet. In a page type <kbd>/synced</kbd>, or use a block's ⋮⋮ menu › <i>Make synced block</i>.</div>`}</div>`;
-    host.querySelectorAll("[data-open]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); cx.openPage(a.dataset.open, { newTab: e.ctrlKey || e.metaKey }); }));
+    host.querySelectorAll("[data-open]:not(.cx-toggle)").forEach((a) => (a.onclick = (e) => { e.preventDefault(); cx.openPage(a.dataset.open, { newTab: e.ctrlKey || e.metaKey }); }));
     host.querySelectorAll("[data-a]").forEach((b) => (b.onclick = async () => {
       const id = b.closest("[data-id]").dataset.id; const it = cx.syncedMeta.find((x) => x.id === id);
       if (b.dataset.a === "history") { historyDialog(id); return; }

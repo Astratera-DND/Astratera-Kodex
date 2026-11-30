@@ -30,4 +30,14 @@ function snapshot(win) {
   const b = win.getNormalBounds ? win.getNormalBounds() : win.getBounds();
   return { x: b.x, y: b.y, width: b.width, height: b.height, maximized: !!win.isMaximized() };
 }
-module.exports = { restoreBounds, snapshot, overlap };
+
+/** Window ids: "" is the window that uses the plain tab list; every other window has a small number ("2", "3" …) and its own tab list (localStorage `tabs.w<id>`). The lowest number not in use. */
+function nextWinId(used) { const u = new Set([...used].map(String)); let n = 2; while (u.has(String(n))) n++; return String(n); }
+/** The set of windows to bring back at the next start: [{ win, bounds }] for the workspace `dir`; entries without a usable id are dropped, ids are unique. */
+function sessionFor(saved, dir) {
+  if (!saved || saved.dir !== dir || !Array.isArray(saved.list)) return [];
+  const seen = new Set(); const out = [];
+  for (const e of saved.list) { const id = e && e.win != null ? String(e.win).replace(/\W/g, "") : null; if (id === null || seen.has(id)) continue; seen.add(id); out.push({ win: id, bounds: e.bounds || null }); }
+  return out.slice(0, 12);
+}
+module.exports = { restoreBounds, snapshot, overlap, nextWinId, sessionFor };

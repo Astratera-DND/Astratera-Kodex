@@ -129,7 +129,7 @@ export function openDcPopover(anchor, id, { canEdit = true } = {}) {
   const el = document.createElement("div"); el.className = "cx-dcpop"; pop = el;
   if (!c) el.innerHTML = `<div class="cx-dc-head"><b>Deleted DC check</b></div><div class="cx-dim">This check no longer exists in the workspace. Delete the chip, or make a new check.</div>`;
   else {
-    el.innerHTML = `<div class="cx-dc-head"><span>🎯</span><b>${esc(DC.labelOf(c))}</b><span class="cx-dim">${esc(DC.describe(c))}</span><span class="cx-spacer"></span>${canEdit ? `<button type="button" class="cx-btn" data-edit>Edit</button>` : ""}</div><div class="cx-dc-body">${bodyHtml(c)}</div><div data-tester></div>`;
+    el.innerHTML = `<div class="cx-dc-head"><span>:d20:</span><b>${esc(DC.labelOf(c))}</b><span class="cx-dim">${esc(DC.describe(c))}</span><span class="cx-spacer"></span>${canEdit ? `<button type="button" class="cx-btn" data-edit>Edit</button>` : ""}</div><div class="cx-dc-body">${bodyHtml(c)}</div><div data-tester></div>`;
     mountTester(el.querySelector("[data-tester]"), () => get(id) || c);
     const eb = el.querySelector("[data-edit]"); if (eb) eb.onclick = async () => { closeDcPopover(); await editDcCheck(get(id)); };
   }

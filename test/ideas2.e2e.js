@@ -20,7 +20,7 @@ const SHOTS = process.env.CODEX_SHOTS || null;
   // --- the Inbox shows groups
   await page.evaluate(() => window.cx.refreshIdeas()); await page.click("[data-nav=ideas]"); await page.waitForSelector(".cx-idea"); await page.waitForTimeout(400);
   check("ideas show their group as a tag", (await page.$$('.cx-idea .cx-grp[data-grp="encounter"]')).length === 2);
-  check("there is a group filter with every group plus 'No group'", (await page.$$eval("[data-gf]", (n) => n.map((x) => x.textContent))).join("|") === "All|#encounter|#shopping|No group");
+  { const got = (await page.$$eval("[data-gf]", (n) => n.map((x) => x.textContent.replace(/\d+$/, "")))).join("|"); check("there is a tag filter with every tag (and its count) plus 'No tags'", got === "All|#encounter|#shopping|No tags", got); }
   await page.click('[data-gf="encounter"]'); await page.waitForTimeout(250); check("choosing a group shows only its ideas", (await page.$$(".cx-idea")).length === 2);
   await page.click('[data-gf="__none__"]'); await page.waitForTimeout(250); check("'No group' shows the ungrouped ideas (none yet)", (await page.$$(".cx-idea")).length === 0);
   await page.click('[data-gf="all"]');
@@ -40,7 +40,7 @@ const SHOTS = process.env.CODEX_SHOTS || null;
   await page.click('[data-gdel="encounter"]'); await page.waitForTimeout(500); check("'Ungroup' removes the group but keeps the ideas", (await ideas()).length === 4 && (await ideas()).every((i) => i.group === ""));
   // --- set a group from the idea menu
   await page.click('[data-view="place"]'); await page.waitForTimeout(200);
-  await page.locator(".cx-idea", { hasText: "Buy a lantern" }).locator('[data-a="more"]').click(); await page.locator(".cx-at-menu .cx-menu-item", { hasText: "Add to a group" }).click(); await page.waitForSelector(".cx-modal input");
+  await page.locator(".cx-idea", { hasText: "Buy a lantern" }).locator('[data-a="more"]').click(); await page.locator(".cx-at-menu .cx-menu-item", { hasText: "Add tags" }).click(); await page.waitForSelector(".cx-modal input");
   await page.fill(".cx-modal input", "shop"); await page.keyboard.press("Enter"); await page.waitForTimeout(500); check("⋯ → Add to a group sets it", (await ideas()).find((i) => i.text === "Buy a lantern").group === "shop");
   // --- capture box: group + edit an existing idea
   await page.keyboard.press("Escape"); await page.evaluate(() => document.activeElement && document.activeElement.blur()); await page.keyboard.press("Alt+i"); await page.waitForSelector(".cx-cap .ProseMirror"); await page.waitForTimeout(400); await page.click(".cx-cap .ProseMirror"); await page.waitForTimeout(150); // typing starts only once the box has the focus (slow machines)

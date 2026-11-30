@@ -18,6 +18,7 @@ const { Workspace } = require("./store");
 const { docText } = require("./docText");
 const { findStatBlocks, toKurator } = require("./statblock");
 const { convertStatsDoc } = require("./statText");
+const CN = require("./concepts");
 const EXP = require("./export");
 const NL = require("./nameList");
 const KI = require("./kuratorImport");
@@ -48,7 +49,7 @@ function createServer({ workspaceDir, rendererDir, token = crypto.randomBytes(16
   };
 
   // the workspace as the export module wants it
-  const exportSource = () => ({ name: ws.settings().name || path.basename(ws.dir), appVersion: APP_VERSION, listPages: () => ws.listPages(), getPage: (id) => ws.getPage(id), settings: () => ws.settings(), timelineData: () => ws.timelineData(), getSynced: (id) => ws.getSynced(id), dcChecks: () => ws.dcChecks() });
+  const exportSource = () => ({ name: ws.settings().name || path.basename(ws.dir), appVersion: APP_VERSION, ensureDialogKeys: (id) => ws.ensureDialogKeys(id), listPages: () => ws.listPages(), getPage: (id) => ws.getPage(id), settings: () => ws.settings(), timelineData: () => ws.timelineData(), getSynced: (id) => ws.getSynced(id), dcChecks: () => ws.dcChecks() });
   const kuratorCfg = () => { const k = ws.settings().kurator || {}; return { inbox: typeof k.inbox === "string" ? k.inbox.trim() : "", mode: k.mode === "zip" ? "zip" : "folder", openUrl: typeof k.openUrl === "string" ? k.openUrl.trim() : "", returnInbox: typeof k.returnInbox === "string" ? k.returnInbox.trim() : "" }; };
   // ---- Kurator -> Kodex imports waiting for review (file, inbox folder or live push) and "open this page" requests from Kurator
   const imports = new Map(); const opens = []; let liveApi = null; let watchTimer = null;
@@ -133,6 +134,7 @@ function createServer({ workspaceDir, rendererDir, token = crypto.randomBytes(16
             // change header fields without touching the document (used by the Atlas drag & drop)
             const patch = JSON.parse((await body(req)).toString()); const pg = ws.getPage(m[1]); if (!pg) return json(res, 404, { error: "no such page" });
             for (const k of ["title", "type", "tags", "icon", "cover", "order", "placeParent", "placed", "relations", "props"]) if (k in patch) pg[k] = patch[k];
+            if ("conceptCat" in patch) { if (typeof patch.conceptCat === "string" && patch.conceptCat) pg.conceptCat = patch.conceptCat.slice(0, 40); else delete pg.conceptCat; }
             // Atlas map: where the place is on its parent's canvas, and its own canvas (null removes)
             if ("map" in patch) { const v = AM.normMap(patch.map); if (v) pg.map = v; else delete pg.map; }
             if ("routes" in patch) { const v = AM.normRoutes(patch.routes); if (v.length) pg.routes = v; else delete pg.routes; }
@@ -311,6 +313,27 @@ function createServer({ workspaceDir, rendererDir, token = crypto.randomBytes(16
           if (apply) { ws.flushIndex(); invalidate(); }
           return json(res, 200, { applied: !!apply, pages, converted, unreadable: items.filter((i) => i.status === "unreadable").length, items });
         }
+        // bulk tool: split an old "Concepts" page – every top-level toggle becomes a concept page (in the "Concepts" sidebar folder) with a suggested category. The source page is never changed.
+        if (route === "tools/split-concepts" && req.method === "POST") {
+          const { sourceId, apply, choices } = JSON.parse((await body(req)).toString() || "{}");
+          const src = sourceId ? ws.getPage(String(sourceId)) : null; if (!src) return json(res, 404, { error: "no such page" });
+          const list = CN.cats(ws.settings());
+          const made = new Set(ws.listPages().filter((m) => m.splitFrom).map((m) => m.splitFrom));
+          const plan = CN.planSplit(src, list, made); const ch = choices && typeof choices === "object" ? choices : {};
+          const items = plan.map((p) => ({ index: p.index, title: p.title, chars: p.chars, cat: p.cat, existing: p.existing }));
+          if (!apply) return json(res, 200, { applied: false, source: { id: src.id, title: src.title }, cats: list.map((c) => ({ id: c.id, name: c.name, parent: c.parent })), items });
+          // the "Concepts" sidebar folder (made on first use, like every type folder)
+          let group = ws.listPages().find((m) => m.typeGroup === "concept" && m.kind === "page");
+          if (!group) { const g = { id: crypto.randomUUID(), title: "Concepts", kind: "page", parentId: null, type: "page", tags: [], props: [], relations: [], icon: "🗂", cover: null, order: Date.now(), typeGroup: "concept", doc: { type: "doc", content: [{ type: "paragraph" }] }, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }; ws.savePage(g, { flush: false }); group = ws.index().get(g.id); }
+          let n = 0, skipped = 0; const ids = []; const base = Date.now();
+          for (const p of plan) {
+            const c = ch[String(p.index)] || {}; if (p.existing || c.skip) { skipped++; continue; }
+            const cat = "cat" in c ? (c.cat && list.some((x) => x.id === c.cat) ? c.cat : null) : p.cat; const title = typeof c.title === "string" && c.title.trim() ? c.title.trim().slice(0, 200) : p.title;
+            const pg = { id: crypto.randomUUID(), title, kind: "page", parentId: group.id, type: "concept", tags: [], props: [], relations: [], icon: null, cover: null, order: base + n, doc: p.doc, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), splitFrom: src.id + "#" + p.index };
+            if (cat) pg.conceptCat = cat; ws.savePage(pg, { flush: false }); ids.push(pg.id); n++;
+          }
+          ws.flushIndex(); invalidate(); return json(res, 200, { applied: true, made: n, skipped, ids });
+        }
         // bulk tool: tag places (and the NPCs etc. located in them) with the name of their location – "root" = top place of the chain, "own" = the place itself / the page's location
         if (route === "tools/tag-locations" && req.method === "POST") {
           const { apply, mode, skipSpace } = JSON.parse((await body(req)).toString() || "{}");
@@ -378,6 +401,12 @@ function createServer({ workspaceDir, rendererDir, token = crypto.randomBytes(16
           if (!workspaceHost || !workspaceHost.setHotkeys) return json(res, 400, { error: "Global hotkeys are only available in the desktop app" });
           const b = JSON.parse((await body(req)).toString() || "{}"); const patch = {}; for (const k of ["idea", "todo"]) if (typeof b[k] === "string") patch[k] = b[k].trim().slice(0, 60);
           return json(res, 200, { ok: true, ...workspaceHost.setHotkeys(patch) });
+        }
+        // a tab dragged out of the top bar: the desktop app opens it in a window of its own
+        if (route === "window" && req.method === "POST") {
+          if (!workspaceHost || !workspaceHost.openTab) return json(res, 400, { error: "Separate windows are only available in the desktop app" });
+          const b = JSON.parse((await body(req)).toString() || "{}"); const loc = String(b.loc || "home").slice(0, 200); const num = (v) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : undefined);
+          workspaceHost.openTab({ loc, x: num(b.x), y: num(b.y) }); return json(res, 200, { ok: true });
         }
         // DC checks (workspace-level, Kurator's model – src/dcCheck.js)
         if (route === "dcchecks" && req.method === "GET") return json(res, 200, { checks: ws.dcChecks(), usage: ws.dcCheckUsage() });

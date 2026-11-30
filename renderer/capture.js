@@ -10,7 +10,7 @@ import { mountTodoCapture } from "./views/todoCapture.js";
   const todoMode = new URLSearchParams(location.search).get("mode") === "todo"; if (todoMode) document.title = "Quick to-do – Astratera Kodex";
   const mount = todoMode ? mountTodoCapture : mountCapture;
   const ctl = mount(document.getElementById("capture"), {
-    getCurrent: async () => { const c = await api.current(); return c && c.id ? { id: c.id, title: c.title || "Untitled" } : null; },
+    getCurrent: async () => { const c = await api.current(); if (!c || !c.id) return null; const tg = cx.target(c.id); return { id: c.id, title: (tg && tg.title) || c.title || "Untitled", isType: !!(tg && tg.isType) }; },
     onClose: ({ saved }) => { document.body.classList.toggle("is-saved", !!saved); setTimeout(() => window.close(), saved ? 450 : 0); },
   });
   // the Electron shell calls these when the hotkey is pressed again / the window is shown again

@@ -27,7 +27,7 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   const entries = await page.evaluate(() => window.cx.lore.entries); check("an entry was stored with title, text and source page", entries.length === 1 && entries[0].title === "Wind burial" && entries[0].page === folk && /Wind/.test(entries[0].text), JSON.stringify(entries));
   const id = entries[0].id;
   // the Lore page
-  await page.evaluate(() => window.codexApp.openPage("lore")); await page.waitForSelector(".cx-lore-card"); await page.waitForTimeout(400);
+  await page.evaluate(() => window.codexApp.openPage("lore")); await page.waitForSelector(".cx-lore-page.is-folded"); check("page groups are folded at first", (await page.$$(".cx-lore-card")).length === 0, ""); await page.click("[data-foldall]"); await page.waitForSelector(".cx-lore-card"); await page.waitForTimeout(400);
   const cards = await page.$$eval(".cx-lore-card", (c) => c.map((x) => x.querySelector("h3").textContent + (x.classList.contains("is-section") ? " [section]" : " [marked]")));
   check("marked entry and both Culture sections are listed", cards.length === 3 && cards.includes("Wind burial [marked]") && cards.filter((c) => /section/.test(c)).length === 2, cards.join("|"));
   const heads = await page.$$eval(".cx-lore-ch", (h) => h.map((x) => x.textContent.replace(/\s+/g, " ").trim())); check("grouped by folk / places", /Folks/.test(heads[0]) && /Worlds/.test(heads[1]), heads.join("|"));

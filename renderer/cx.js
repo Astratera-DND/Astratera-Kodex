@@ -3,6 +3,9 @@ import { presentHere } from "../src/places.js";
 import { mergeRoles, templateFor } from "../src/editor/roles.js";
 import * as TL from "../src/timeline.js";
 import * as TD from "../src/todos.js";
+import * as IT from "../src/ideaTags.js";
+import * as CN from "../src/concepts.js";
+import * as FX from "../src/formula.js";
 import { iconHtml } from "./icons.js";
 
 async function call(method, url, body, raw) {
@@ -113,6 +116,7 @@ export const TYPES = {
   city: { label: "City", color: "orange" },
   district: { label: "District", color: "pink" },
   venue: { label: "Venue", color: "red" },
+  concept: { label: "Concept", color: "purple" },
   encounter: { label: "Travel encounter", color: "orange" },
   battle: { label: "Battle", color: "red" },
   collection: { label: "Encounter collection", color: "purple" },
@@ -136,7 +140,9 @@ export const cx = {
   openPage: () => {},
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); },
   emit(what, data) { for (const f of this.listeners) f(what, data); },
-  pageTitle(id) { const p = this.pages.get(id); return p ? p.title || "Untitled" : null; },
+  /** A page, or a type overview ("type:monster"): ideas and to-dos can be attached to either. Returns page meta or { id, title, type, icon, isType } or null. */
+  target(id) { const p = this.pages.get(id); if (p) return p; if (typeof id === "string" && id.startsWith("type:")) { const k = id.slice(5); const t = TYPES[k]; if (t && !ENCOUNTER_TYPES.includes(k)) return { id, title: t.label, type: k, icon: ":tag:", isType: true }; } return null; },
+  pageTitle(id) { const p = this.target(id); return p ? p.title || "Untitled" : null; },
   assetUrl(rel) { return !rel ? "" : /^(https?:|data:|blob:)/.test(rel) ? rel : window.KODEX_ONLINE ? window.KODEX_ONLINE.assets + encodeURIComponent(rel).replace(/%2F/g, "/") : "/" + rel; }, // online: asset.php checks the login
   tagColor(label) { return (this.settings.tagColors || {})[label] || null; },
   /** A new tag gets a random colour, like Notion does. */
@@ -195,8 +201,22 @@ export const cx = {
     let list; try { list = await api.ideas(); } catch (e) { return; }
     if (JSON.stringify(list) !== JSON.stringify(this.ideas)) { this.ideas = list; this.emit("ideas"); }
   },
-  /** Distinct groups in use (first spelling wins), most used first. */
-  ideaGroups() { const m = new Map(); for (const i of this.ideas) if (i.group) { const k = i.group.toLowerCase(); const e = m.get(k) || { name: i.group, n: 0 }; e.n += i.done ? 0 : 1; m.set(k, e); } return [...m.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).map((e) => e.name); },
+  /** Distinct tags in use (first spelling wins), most used first: [{ name, n (open ideas), all (every idea) }]. */
+  ideaTagInfo() { const m = new Map(); for (const i of this.ideas) for (const t of IT.tagsOf(i)) { const k = t.toLowerCase(); const e = m.get(k) || { name: t, n: 0, all: 0 }; e.all++; if (!i.done) e.n++; m.set(k, e); } return [...m.values()].sort((a, b) => b.n - a.n || b.all - a.all || a.name.localeCompare(b.name)); },
+  ideaGroups() { return this.ideaTagInfo().map((e) => e.name); },
+  /** The colour of a tag: the one the user chose (settings.ideaGroupColors), otherwise a steady one made from its name. */
+  /** Formula presets (src/formula.js): workspace setting `formulas`; many text elements can use the same one. */
+  formulas() { return (Array.isArray(this.settings.formulas) ? this.settings.formulas : []).map((f) => FX.normalizePreset(f)).filter((f) => f.id); },
+  formula(id) { return this.formulas().find((f) => f.id === id) || null; },
+  async saveFormula(raw) { const f = FX.normalizePreset({ ...raw, id: raw.id || "fx-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) }); const list = this.formulas(); const i = list.findIndex((x) => x.id === f.id); if (i >= 0) list[i] = f; else list.push(f); this.settings.formulas = list; await api.saveSettings(this.settings); this.emit("formulas", f.id); return f; },
+  async deleteFormula(id) { this.settings.formulas = this.formulas().filter((f) => f.id !== id); await api.saveSettings(this.settings); this.emit("formulas", id); },
+  /** Concept categories (src/concepts.js): the workspace's own tree, else the defaults. */
+  conceptCats() { return CN.cats(this.settings); },
+  async setConceptCats(list) { this.settings.conceptCats = CN.normCats(list); await api.saveSettings(this.settings); this.emit("conceptcats", {}); },
+  /** { cat, label, color, icon } of a page meta, or null for pages that are not concepts. cat is null when unsorted. */
+  conceptInfo(meta) { if (!meta || meta.type !== "concept") return null; const list = this.conceptCats(); const cat = CN.catOf(list, meta); return { cat, label: cat ? CN.labelOf(list, cat) : "Unsorted", color: cat ? CN.colorOf(list, cat) : "gray", icon: cat ? CN.iconOf(list, cat) : ":inbox:" }; },
+  ideaTagColor(name) { const c = (this.settings.ideaGroupColors || {})[String(name).toLowerCase()]; return c && IT.COLORS.includes(c) ? c : IT.autoColor(name); },
+  async setIdeaTagColor(name, color) { const m = { ...(this.settings.ideaGroupColors || {}) }; if (color) m[String(name).toLowerCase()] = color; else delete m[String(name).toLowerCase()]; this.settings.ideaGroupColors = m; await api.saveSettings(this.settings); this.emit("ideas"); },
   async renameGroup(from, to) { await api.renameIdeaGroup(from, to); await this.refreshIdeas(); },
   async addIdea(content, pageId = null, kind = "idea", source = null, group = "") { const i = await api.addIdea(content, pageId, kind, source, group); if (i) { this.ideas = [...this.ideas, i]; this.emit("ideas"); } return i; },
   async updateIdea(id, patch) { const i = await api.patchIdea(id, patch); if (i) { this.ideas = this.ideas.map((x) => (x.id === id ? i : x)); this.emit("ideas"); } return i; },

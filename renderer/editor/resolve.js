@@ -20,6 +20,7 @@ import { selectionIsStatBlock, resolveStatBlock } from "./statPaste.js";
 import * as LS from "../../src/lifespan.js";
 import * as RA from "../../src/resolveAll.js";
 import { TextSelection } from "@tiptap/pm/state";
+import { tableMenuItems } from "./tables.js";
 
 const WORD = "[\\p{L}\\p{N}_]";
 /** Escapes a title for a unicode-mode RegExp: "-" and "/" must stay as they are there (an escaped "\\-" is a SyntaxError with the u flag – a page called "Bio-Drone" used to break every name search). */
@@ -582,6 +583,7 @@ export function openResolveMenu(editor, x, y, { compact = false } = {}) {
   if (sec && sec.role === "history") items.push({ head: "History" }, { label: "🕰 Add to timeline…", fn: () => openHistoryToTimeline({ editor, text: selectedText(editor), pageId: ownerIdOf(editor) }) });
   if (sec && sec.role === "culture") items.push({ head: "Culture" }, { label: "🎎 Mark as Culture Lore…", fn: () => markCultureLore({ editor, text: selectedText(editor), pageId: ownerIdOf(editor) }) });
   for (const x2 of sectionTools) { const it = x2(editor, sec, { from, to }); if (it) items.push(...(Array.isArray(it) ? it : [it])); }
+  if (editor.isActive("table") && editor.can().deleteRow) { const t = tableMenuItems(editor); if (t.length > 1) items.push(...t); } // a selection inside a table cell: the row / column entries are here too
   items.push({ label: "Cut", fn: ex("cut") }, { label: "Copy", fn: ex("copy") }, { label: "Copy debug info (what Resolve sees)", fn: async () => { try { await navigator.clipboard.writeText(debugInfo(editor)); cx.toast("Copied – paste it into the chat"); } catch (e) { cx.toast("Could not copy: " + e.message); } } });
   popMenu(x, y, items);
 }

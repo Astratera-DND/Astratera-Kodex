@@ -13,19 +13,19 @@ import { pickIcon } from "./iconPicker.js";
 import { Popup } from "../editor/menus.js";
 import { mountMiniEditor } from "./idea-editor.js";
 import { docHtml, textLine, itemDoc, withMention, trimDoc, fromDoc, interpretText } from "./todoRich.js";
-import { colorVar, dueText, dueMenu, openNewList, openTemplates, openCalendar, pickPlace } from "./todoDialogs.js";
+import { colorVar, dueText, dueMenu, openNewList, openTemplates, openCalendar, pickPlace, pickTodo } from "./todoDialogs.js";
 
 const lsGet = (k, d = null) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
 const today = () => TD.todayStr();
 const SHOW = 8; // open items per container before "show more"
 const put = (coll, value) => cx.todoOps([{ op: "put", coll, value }]);
-const pageTitle = (id) => { const m = cx.pages.get(id); return m ? m.title || "Untitled" : null; };
+const pageTitle = (id) => { const m = cx.target(id); return m ? m.title || "Untitled" : null; };
 const KIND_NAMES = { task: "To-do", decision: "Open decision (?)", head: "Header", note: "Note" };
 
 /** Item text as HTML: page tokens become link chips. */
 export function textHtml(text) {
-  return esc(text).replace(/\n/g, "<br>").replace(/⟦([\w-]+)⟧/g, (m, id) => { const t = pageTitle(id); return `<a class="cx-td-link${t ? "" : " is-dead"}" data-page="${esc(id)}" title="Open the page">${esc("@" + (t || "page"))}</a>`; });
+  return esc(text).replace(/\n/g, "<br>").replace(/⟦([\w:-]+)⟧/g, (m, id) => { const t = pageTitle(id); return `<a class="cx-td-link${t ? "" : " is-dead"}" data-page="${esc(id)}" title="Open the page">${esc("@" + (t || "page"))}</a>`; });
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the view
@@ -35,7 +35,7 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
   const rail = root.querySelector(".cx-td-rail"), main = root.querySelector(".cx-td-main");
   let showDone = lsGet("cx.todo.done") === "1", focus = lsGet("cx.todo.focus") === "1", quick = false, archiveOpen = false;
   const collapsed = new Set(JSON.parse(lsGet("cx.todo.collapsed", "[]"))); const more = new Set(), laterOpen = new Set(), doneOpen = new Set();
-  let addLvl = 0, editing = null, dirty = false, pendingEdit = null, pageTasks = null, dead = false, dragId = null, dragG = null, flashId = null, revealScroll = false;
+  let addLvl = 0, editing = null, dirty = false, pendingEdit = null, pageTasks = null, dead = false, dragId = null, dragRef = null, dragG = null, flashId = null, revealScroll = false;
   const T = () => cx.todos;
 
   const resolveSel = () => {
@@ -68,14 +68,14 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
     const chk = task ? `<button type="button" class="cx-td-chk${it.type === "decision" ? " is-dec" : ""}${it.done ? " is-done" : ""}" data-act="chk" title="${it.done ? "Not done" : "Done"} (Ctrl+Enter)">${it.done ? "✓" : it.type === "decision" ? "?" : ""}</button>` : `<span class="cx-td-nochk"></span>`;
     const ref = it._ref; const rl = ref ? TD.listById(T(), it.list) : null;
     const from = ref ? `<button type="button" class="cx-td-from" data-openref="${esc(it.id)}" title="This is the same to-do as in “${esc(rl ? rl.name : "Inbox")}” – ticking it there or here is one and the same. Click to go to the original." style="--k:${colorVar(rl ? rl.color : "gray")}">↗ ${esc(rl ? rl.name : "Inbox")}</button>` : "";
-    return `<div class="cx-td-row is-${it.type}${it.done ? " is-done" : ""}${it.now ? " is-now" : ""}${it.later ? " is-later" : ""}${ref ? " is-ref" : ""}" data-id="${esc(it.id)}"${ref ? ` data-ref="${esc(ref.list)}|${esc(ref.group || "")}"` : ""} style="--lv:${it.level}">${ref ? `<span class="cx-td-grip is-off">↗</span>` : `<span class="cx-td-grip" draggable="true" title="Drag to move (Ctrl+drag onto a list or group = also show it there)">⋮⋮</span>`}${chk}${itemTextSpan(it)}${lc}${from}${prioChip(it)}${effortChip(it)}${it.later ? `<span class="cx-td-eff">later</span>` : ""}<span class="cx-td-acts">${task && !it.done ? `<button type="button" data-act="pup" title="Raise priority (Alt+↑ while editing)">▲</button><button type="button" data-act="pdown" title="Lower priority (Alt+↓ while editing)">▼</button><button type="button" data-act="now" class="${it.now ? "is-on" : ""}" title="Focus on this now">★</button>` : ""}<button type="button" data-act="menu" title="More">⋯</button></span></div>`;
+    return `<div class="cx-td-row is-${it.type}${it.done ? " is-done" : ""}${it.now ? " is-now" : ""}${it.later ? " is-later" : ""}${ref ? " is-ref" : ""}" data-id="${esc(it.id)}"${ref ? ` data-ref="${esc(ref.list)}|${esc(ref.group || "")}"` : ""} style="--lv:${it.level}">${ref ? `<span class="cx-td-grip is-ref" draggable="true" title="Drag the link to move it – into another group, or before / after another row">↗</span>` : `<span class="cx-td-grip" draggable="true" title="Drag to move (Ctrl+drag onto a list or group = also show it there)">⋮⋮</span>`}${chk}${itemTextSpan(it)}${lc}${from}${prioChip(it)}${effortChip(it)}${it.later ? `<span class="cx-td-eff">later</span>` : ""}<span class="cx-td-acts">${task && !it.done ? `<button type="button" data-act="pup" title="Raise priority (Alt+↑ while editing)">▲</button><button type="button" data-act="pdown" title="Lower priority (Alt+↓ while editing)">▼</button><button type="button" data-act="now" class="${it.now ? "is-on" : ""}" title="Focus on this now">★</button>` : ""}<button type="button" data-act="menu" title="More">⋯</button></span></div>`;
   }
   const addRow = (list, group, label = "Add a to-do… (paste a whole list)") => `<div class="cx-td-addrow" data-cont="${esc(list)}|${esc(group || "")}"><span class="cx-td-plus">＋</span><input class="cx-td-addin" data-addin placeholder="${esc(label)}" spellcheck="true"></div>`;
 
   /** One container (list root or a group): its items, "later" and "done" folded away, "show more". */
   function containerHtml(list, group) {
-    const t = T(); const gid = group ? group.id : null; const linked = TD.linkedAt(t, list.id, gid).sort(TD.byOrder).map((i) => ({ ...i, level: 0, _ref: { list: list.id, group: gid } }));
-    const all = [...t.items.filter((i) => i.list === list.id && (i.group || null) === gid).sort(TD.byOrder), ...linked]; const key = list.id + "|" + (group ? group.id : "");
+    const t = T(); const gid = group ? group.id : null;
+    const all = TD.containerRows(t, list.id, gid); const key = list.id + "|" + (group ? group.id : "");
     let open = all.filter((i) => !TD.isTask(i) || (!i.done && !i.later)); const later = all.filter((i) => TD.isTask(i) && !i.done && i.later); const done = all.filter((i) => TD.isTask(i) && i.done);
     if (quick) open = open.filter((i) => !TD.isTask(i) || i.effort === "s");
     if (focus) open = open.filter((i) => TD.isTask(i) && i.now);
@@ -169,12 +169,13 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
     const span = row.querySelector(".cx-td-text"); const host = document.createElement("div"); host.className = "cx-td-edit";
     span.replaceWith(host);
     let finished = false; const ctx = { id, ref: row.dataset.ref || null };
-    const menuOpen = () => [...document.querySelectorAll(".cx-menu")].some((n) => n.isConnected && n.style.display !== "none" && !n.hidden && n.offsetParent !== null);
+    const menuOpen = () => [...document.querySelectorAll(".cx-menu")].some((n) => n.isConnected && n.style.display !== "none" && !n.hidden && n.getClientRects().length > 0);
     const done = (opts = {}) => { if (finished) return; finished = true; const doc = mini.doc(); editing = null; mini.destroy(); commitItem(ctx, doc, opts); };
     const cancel = () => { if (finished) return; finished = true; editing = null; mini.destroy(); dirty = false; const cur = T().items.find((x) => x.id === id); if (cur && !cur.text && !cur.doc) cx.todoOps([{ op: "del", coll: "items", id }]); render(); };
     const inList = (ed) => { const { $from } = ed.state.selection; for (let d = $from.depth; d > 0; d--) if (["listItem", "taskItem", "codeBlock"].includes($from.node(d).type.name)) return true; return false; };
     const mini = mountMiniEditor(host, {
-      doc: itemDoc(it), placeholder: "To-do…  (@ links a page, / for blocks, Shift+Enter = new line)",
+      doc: itemDoc(it), placeholder: "To-do…  (@ links a page or a to-do, / for blocks, Shift+Enter = new line)",
+      todoLink: async () => { const c = ctx.ref ? ctx.ref.split("|") : [it.list, it.group || null]; await linkTodoHere(c[0], c[1] || null, it.id); if (!mini.editor.isDestroyed) mini.editor.commands.focus(); },
       onKey: (e, view) => {
         if (e.isComposing) return false; const ed = mini.editor;
         if (menuOpen()) return false; // the slash / @ menu owns Enter, Tab, Esc and the arrows
@@ -197,14 +198,16 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
   }
   /** Shared by an item being edited and the "add" rows. ctx: { id } or { cont: "list|group" } */
   function wireInput(inp, ctx) {
-    const popup = new Popup(); let finished = false;
+    const popup = new Popup(); let finished = false, picking = false;
     const closePop = () => popup.hide();
     const atQuery = () => { const v = inp.value.slice(0, inp.selectionStart); const m = /(?:^|\s)@([^@\n]{0,30})$/.exec(v); return m ? { q: m[1], from: v.length - m[1].length - 1 } : null; };
     const refreshPop = () => {
       const aq = atQuery(); if (!aq) return closePop(); const q = fold(aq.q);
       const hits = [...cx.pages.values()].filter((p) => p.kind !== "database" && (!q || fold(p.title).includes(q))).sort((a, b) => (fold(a.title).startsWith(q) ? 0 : 1) - (fold(b.title).startsWith(q) ? 0 : 1) || String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 7);
-      if (!hits.length) return closePop(); const r = inp.getBoundingClientRect();
-      popup.show(hits.map((p) => ({ title: p.title || "Untitled", icon: pageIconHtml(p), page: p })), { left: r.left, top: r.top, bottom: r.bottom }, (it) => { const a = atQuery(); if (!a) return; const title = it.page.title || "Untitled"; known[title] = it.page.id; inp.value = inp.value.slice(0, a.from) + "@" + title + " " + inp.value.slice(inp.selectionStart); const pos = a.from + title.length + 2; inp.setSelectionRange(pos, pos); closePop(); inp.focus(); }, "Link a page");
+      const link = ctx.cont && (!q || fold("link to-do todo").includes(q)) ? [{ title: "Link a to-do…", icon: icoBig("checklist", 16), todoLink: true }] : [];
+      if (!hits.length && !link.length) return closePop(); const r = inp.getBoundingClientRect();
+      popup.show([...link, ...hits.map((p) => ({ title: p.title || "Untitled", icon: pageIconHtml(p), page: p }))], { left: r.left, top: r.top, bottom: r.bottom }, async (it) => { const a = atQuery(); if (!a) return;
+        if (it.todoLink) { inp.value = inp.value.slice(0, a.from) + inp.value.slice(inp.selectionStart); closePop(); picking = true; const [l, g] = ctx.cont.split("|"); await linkTodoHere(l, g || null, null); picking = false; finished = true; popup.el.remove(); editing = null; dirty = false; pendingEdit = { add: ctx.cont }; render(); return; } const title = it.page.title || "Untitled"; known[title] = it.page.id; inp.value = inp.value.slice(0, a.from) + "@" + title + " " + inp.value.slice(inp.selectionStart); const pos = a.from + title.length + 2; inp.setSelectionRange(pos, pos); closePop(); inp.focus(); }, "Link a page");
     };
     const finish = (opts = {}) => {
       if (finished) return;
@@ -212,7 +215,7 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
       finished = true; closePop(); popup.el.remove(); editing = null; commit(ctx, inp.value, opts);
     };
     inp.addEventListener("input", refreshPop);
-    inp.addEventListener("blur", () => setTimeout(() => finish({ blur: true }), 120));
+    inp.addEventListener("blur", () => setTimeout(() => { if (!picking) finish({ blur: true }); }, 120));
     inp.addEventListener("paste", (e) => { const txt = (e.clipboardData || window.clipboardData).getData("text"); if (/\n/.test(txt.trim())) { e.preventDefault(); finished = true; closePop(); popup.el.remove(); editing = null; pasteLines(ctx, txt, inp.value); } });
     inp.addEventListener("keydown", (e) => {
       if (popup.open) { if (e.key === "ArrowDown") { e.preventDefault(); popup.move(1); return; } if (e.key === "ArrowUp") { e.preventDefault(); popup.move(-1); return; } if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); popup.pick(); return; } if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePop(); return; } }
@@ -313,21 +316,37 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
   }
   const placeName = (list, group) => { const l = TD.listById(T(), list); if (!l) return "?"; const g = group ? l.groups.find((x) => x.id === group) : null; return l.name + (g ? " › " + g.name : ""); };
   /** Show an item in one more place (a list or group) – it stays ONE item: ticking it anywhere ticks it everywhere. */
-  function linkInto(it, list, group) {
+  function linkInto(it, list, group, order = null) {
     if (!list || list === TD.INBOX) return cx.toast("The Inbox cannot hold links"); if (list === it.list && (group || null) === (it.group || null)) return cx.toast("It already lives there");
     if ((it.also || []).some((a) => a.list === list && (a.group || null) === (group || null))) return cx.toast("Already shown there");
-    put("items", { id: it.id, also: [...(it.also || []), { list, group: group || null }] }); cx.toast("Also shown in " + placeName(list, group));
+    put("items", { id: it.id, also: [...(it.also || []), { list, group: group || null, order: order != null ? order : TD.orderAfter(T(), list, group || null, null) }] }); cx.toast("Also shown in " + placeName(list, group));
+  }
+  const samePlace = (a, b) => a.list === b.list && (a.group || null) === (b.group || null);
+  /** Move a LINK of an item (not the item): to another group / list, or before / after a row. The to-do itself stays where it lives. */
+  function moveLink(it, from, to, pos = {}) {
+    if (!to.list || to.list === TD.INBOX) return cx.toast("The Inbox cannot hold links");
+    if (samePlace(to, { list: it.list, group: it.group })) return cx.toast("It already lives there");
+    const t = T(); const g = to.group || null;
+    const order = pos.before ? TD.orderBefore(t, to.list, g, pos.before) : pos.after ? TD.orderAfter(t, to.list, g, pos.after) : TD.orderAfter(t, to.list, g, null);
+    put("items", { id: it.id, also: [...(it.also || []).filter((a) => !samePlace(a, from) && !samePlace(a, { list: to.list, group: g })), { list: to.list, group: g, order }] }); flashId = it.id;
+  }
+  /** "@ › Link a to-do": pick a to-do and show it right here – in this group, after the row `afterId` (or at the end). */
+  async function linkTodoHere(list, group, afterId = null) {
+    if (!list || list === TD.INBOX) { cx.toast("The Inbox cannot hold links"); return; }
+    const here = { list, group: group || null };
+    const it = await pickTodo({ title: "Link which to-do into " + placeName(list, group) + "?", skip: (x) => samePlace(x, here) || (x.also || []).some((a) => samePlace(a, here)) });
+    if (it) { flashId = it.id; linkInto(it, list, group || null, TD.orderAfter(T(), list, group || null, afterId)); }
   }
   const unlink = (it, list, group) => put("items", { id: it.id, also: (it.also || []).filter((a) => !(a.list === list && (a.group || null) === (group || null))) });
   async function itemMenu(it, x, y, ref = null) {
     const t = T(); const items = [{ head: "Item" }];
     if (ref) { // a linked row: the item lives elsewhere
-      const [rl, rg] = ref.split("|"); items.push({ label: "Go to the original (" + placeName(it.list, it.group) + ")", fn: () => { cx.pendingReveal = it.id; go(it.list); } }, { label: "Remove this link (the to-do stays in " + placeName(it.list, it.group) + ")", fn: () => unlink(it, rl, rg || null) }, { head: "Edit" });
+      const [rl, rg] = ref.split("|"); items.push({ label: "Go to the original (" + placeName(it.list, it.group) + ")", fn: () => { cx.pendingReveal = it.id; go(it.list); } }, { label: "Move this link to…  (or drag it)", fn: async () => { const d = await pickPlace({ title: "Show “" + String(TD.toTyped(it.text, pageTitle)).slice(0, 40) + "” in …", skip: [it.list + "|" + (it.group || "")] }); if (d) moveLink(it, { list: rl, group: rg || null }, { list: d.list, group: d.group }); } }, { label: "Remove this link (the to-do stays in " + placeName(it.list, it.group) + ")", fn: () => unlink(it, rl, rg || null) }, { head: "Edit" });
     }
     for (const [k, l] of Object.entries(KIND_NAMES)) if (k !== it.type) items.push({ label: "Make it: " + l, fn: () => put("items", { id: it.id, type: k }) });
     items.push({ head: "Effort" }, ...["", "s", "m", "l"].filter((e) => e !== it.effort).map((e) => ({ label: e ? "Effort: " + TD.EFFORT_LABEL[e] : "No effort tag", fn: () => put("items", { id: it.id, effort: e }) })));
     if (TD.isTask(it) && !it.done) items.push({ label: it.later ? "Back to the active list" : "Later (hide for now)", fn: () => put("items", { id: it.id, later: !it.later, now: false }) });
-    items.push({ head: "Organise" }, { label: "Link a page…", fn: async () => { const id = await pickPage({ title: "Link which page?" }); if (id) put("items", it.doc ? { id: it.id, doc: withMention(it, id) } : { id: it.id, text: (it.text + " ⟦" + id + "⟧").trim() }); } }, ...(ref ? [] : [{ label: "Move to…", fn: () => moveDialog(it, x, y) }]));
+    items.push({ head: "Organise" }, { label: "Link a page…", fn: async () => { const id = await pickPage({ title: "Link which page or type?", types: true }); if (id) put("items", it.doc ? { id: it.id, doc: withMention(it, id) } : { id: it.id, text: (it.text + " ⟦" + id + "⟧").trim() }); } }, ...(ref ? [] : [{ label: "Move to…", fn: () => moveDialog(it, x, y) }]));
     if (!ref) {
       items.push({ label: "Also show in another list…  (or Ctrl+drag)", fn: async () => { const d = await pickPlace({ title: "Also show “" + String(TD.toTyped(it.text, pageTitle)).slice(0, 40) + "” in …", skip: [it.list + "|" + (it.group || "")] }); if (d) linkInto(it, d.list, d.group); } });
       for (const a of it.also || []) items.push({ label: "Stop showing it in " + placeName(a.list, a.group), fn: () => unlink(it, a.list, a.group) });
@@ -378,7 +397,7 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
     if (rl && !a) { go(rl.dataset.sel); return; }
     const ol = e.target.closest("[data-openlist]"); if (ol) return go(ol.dataset.openlist);
     const orf = e.target.closest("[data-openref]"); if (orf) { const o = T().items.find((x) => x.id === orf.dataset.openref); if (o) { cx.pendingReveal = o.id; go(o.list); } return; }
-    const lk = e.target.closest(".cx-td-link"); if (lk) { e.preventDefault(); if (cx.pages.has(lk.dataset.page)) cx.openPage(lk.dataset.page, { newTab: e.ctrlKey || e.metaKey }); return; }
+    const lk = e.target.closest(".cx-td-link"); if (lk) { e.preventDefault(); if (cx.target(lk.dataset.page)) cx.openPage(lk.dataset.page, { newTab: e.ctrlKey || e.metaKey }); return; }
     const op = e.target.closest("[data-openpage]"); if (op) { cx.openPage(op.dataset.openpage, { newTab: e.ctrlKey || e.metaKey }); return; }
     const mo = e.target.closest("[data-more]"); if (mo) { more.add(mo.dataset.more); return render(); }
     const lf = e.target.closest("[data-later]"); if (lf) { const k = lf.dataset.later; laterOpen.has(k) ? laterOpen.delete(k) : laterOpen.add(k); return render(); }
@@ -420,8 +439,8 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
   // drag & drop: the grip of an item; targets: a row (before / after), a group (end), a list in the rail (its root)
   root.addEventListener("dragstart", (e) => {
     const gh = e.target.closest && e.target.closest(".cx-td-gh[data-gh]"); if (gh && !e.target.closest(".cx-td-grip")) { dragG = gh.dataset.gh; dragId = null; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "group:" + dragG); gh.parentElement.classList.add("is-gdrag"); return; }
-    const g = e.target.closest(".cx-td-grip"); const it = g && itemOf(g); if (!it) return; dragId = it.id; e.dataTransfer.effectAllowed = "copyMove"; e.dataTransfer.setData("text/plain", it.id); const row = g.closest(".cx-td-row"); row.classList.add("is-drag"); });
-  root.addEventListener("dragend", () => { dragId = null; dragG = null; root.querySelectorAll(".is-drag,.is-gdrag,.is-over,.is-over-b,.is-over-a,.is-over-in").forEach((n) => n.classList.remove("is-drag", "is-gdrag", "is-over", "is-over-b", "is-over-a", "is-over-in")); });
+    const g = e.target.closest(".cx-td-grip"); const it = g && itemOf(g); if (!it) return; dragId = it.id; dragRef = g.closest(".cx-td-row").dataset.ref || null; e.dataTransfer.effectAllowed = "copyMove"; e.dataTransfer.setData("text/plain", it.id); const row = g.closest(".cx-td-row"); row.classList.add("is-drag"); });
+  root.addEventListener("dragend", () => { dragId = null; dragRef = null; dragG = null; root.querySelectorAll(".is-drag,.is-gdrag,.is-over,.is-over-b,.is-over-a,.is-over-in").forEach((n) => n.classList.remove("is-drag", "is-gdrag", "is-over", "is-over-b", "is-over-a", "is-over-in")); });
   /** Which part of a group header the pointer is on: upper quarter = before, lower quarter = after, the middle = inside. */
   const gZone = (gh, e) => { const r = gh.getBoundingClientRect(); const y = (e.clientY - r.top) / Math.max(1, r.height); return y < 0.28 ? "before" : y > 0.72 ? "after" : "inside"; };
   root.addEventListener("dragover", (e) => {
@@ -433,7 +452,7 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
       else if (end) { e.preventDefault(); end.classList.add("is-over"); }
       return;
     }
-    if (!dragId) return; const row = e.target.closest(".cx-td-row[data-id]:not([data-ref])"), gh = e.target.closest(".cx-td-gh[data-gh]"), rl = e.target.closest(".cx-td-rl[data-sel]"), add = e.target.closest(".cx-td-addrow");
+    if (!dragId) return; const row = e.target.closest(dragRef ? ".cx-td-row[data-id]" : ".cx-td-row[data-id]:not([data-ref])"), gh = e.target.closest(".cx-td-gh[data-gh]"), rl = e.target.closest(".cx-td-rl[data-sel]"), add = e.target.closest(".cx-td-addrow");
     root.querySelectorAll(".is-over,.is-over-b,.is-over-a").forEach((n) => n.classList.remove("is-over", "is-over-b", "is-over-a"));
     if (row && row.dataset.id !== dragId) { e.preventDefault(); const r = row.getBoundingClientRect(); row.classList.add(e.clientY < r.top + r.height / 2 ? "is-over-b" : "is-over-a"); }
     else if (gh || add) { e.preventDefault(); (gh || add).classList.add("is-over"); } else if (rl && (rl.dataset.sel === "inbox" || TD.listById(T(), rl.dataset.sel))) { e.preventDefault(); rl.classList.add("is-over"); }
@@ -445,11 +464,18 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
       if (r && r.ok) { e.preventDefault(); put("lists", { id: list.id, groups: r.groups }); } else if (r) cx.toast("Not possible: " + r.reason);
       return;
     }
-    if (!dragId) return; const id = dragId; dragId = null; const row = e.target.closest(".cx-td-row[data-id]:not([data-ref])"), gh = e.target.closest(".cx-td-gh[data-gh]"), rl = e.target.closest(".cx-td-rl[data-sel]"), add = e.target.closest(".cx-td-addrow");
+    if (!dragId) return; const id = dragId; const refFrom = dragRef; dragId = null; dragRef = null; const row = e.target.closest(refFrom ? ".cx-td-row[data-id]" : ".cx-td-row[data-id]:not([data-ref])"), gh = e.target.closest(".cx-td-gh[data-gh]"), rl = e.target.closest(".cx-td-rl[data-sel]"), add = e.target.closest(".cx-td-addrow");
+    if (refFrom) { // a LINK is dragged: only the link moves
+      const it = T().items.find((x) => x.id === id); if (!it) return; const [fl, fg] = refFrom.split("|"); const from = { list: fl, group: fg || null };
+      if (row && row.dataset.id !== id) { e.preventDefault(); const tgt = T().items.find((x) => x.id === row.dataset.id); if (!tgt) return; const [tl, tg] = row.dataset.ref ? row.dataset.ref.split("|") : [tgt.list, tgt.group || ""]; const r = row.getBoundingClientRect(); return moveLink(it, from, { list: tl, group: tg || null }, e.clientY < r.top + r.height / 2 ? { before: tgt.id } : { after: tgt.id }); }
+      if (gh) { e.preventDefault(); return moveLink(it, from, { list: sel, group: gh.dataset.gh }); } if (add) { e.preventDefault(); const [l, g] = add.dataset.cont.split("|"); return moveLink(it, from, { list: l, group: g || null }); }
+      if (rl && TD.listById(T(), rl.dataset.sel)) { e.preventDefault(); return moveLink(it, from, { list: rl.dataset.sel, group: null }); }
+      return;
+    }
     if (e.ctrlKey || e.metaKey) { // Ctrl + drop = show the item there as well (a link), instead of moving it
       const it = T().items.find((x) => x.id === id); if (!it) return;
       if (gh) { e.preventDefault(); return linkInto(it, sel, gh.dataset.gh); } if (add) { e.preventDefault(); const [l, g] = add.dataset.cont.split("|"); return linkInto(it, l, g || null); } if (rl && TD.listById(T(), rl.dataset.sel)) { e.preventDefault(); return linkInto(it, rl.dataset.sel, null); }
-      if (row) { e.preventDefault(); const tgt = T().items.find((x) => x.id === row.dataset.id); if (tgt) return linkInto(it, tgt.list, tgt.group); }
+      if (row) { e.preventDefault(); const tgt = T().items.find((x) => x.id === row.dataset.id); if (tgt) { const r = row.getBoundingClientRect(); return linkInto(it, tgt.list, tgt.group, e.clientY < r.top + r.height / 2 ? TD.orderBefore(T(), tgt.list, tgt.group || null, tgt.id) : TD.orderAfter(T(), tgt.list, tgt.group || null, tgt.id)); } }
     }
     if (row && row.dataset.id !== id) { e.preventDefault(); const tgt = T().items.find((x) => x.id === row.dataset.id); if (!tgt) return; const r = row.getBoundingClientRect(); const pr = TD.isTask(tgt) ? tgt.prio || 0 : null; if (e.clientY < r.top + r.height / 2) moveTo([id], tgt.list, tgt.group, tgt.id, null, pr); else moveTo([id], tgt.list, tgt.group, null, tgt.id, pr); }
     else if (gh) { e.preventDefault(); moveTo([id], sel, gh.dataset.gh); } else if (add) { e.preventDefault(); const [l, g] = add.dataset.cont.split("|"); moveTo([id], l, g || null); }
@@ -472,10 +498,10 @@ export function renderPageTodos(box, pageId) {
   let dead = false;
   const draw = () => {
     if (dead) return; const items = TD.itemsLinking(cx.todos, pageId); const t = cx.todos;
-    box.innerHTML = items.length ? `<div class="cx-pgtd"><div class="cx-pgtd-head"><b>☑️ To-do for this page</b><span class="cx-dim">${items.length} open</span><button type="button" class="cx-btn cx-btn-ghost" data-add>＋ Add</button></div>${items.map((i) => { const l = TD.listById(t, i.list); return `<div class="cx-pgtd-row" data-id="${esc(i.id)}"><button type="button" class="cx-td-chk${i.type === "decision" ? " is-dec" : ""}" data-chk>${i.type === "decision" ? "?" : ""}</button><span class="cx-pgtd-text">${textHtml(i.text.replace(new RegExp("⟦" + pageId + "⟧", "g"), "⟦" + pageId + "⟧"))}</span><span class="cx-td-lchip" data-list="${esc(i.list)}" style="--k:${colorVar(l ? l.color : "gray")}">${esc(l ? l.icon + " " + l.name : "📥 Inbox")}</span></div>`; }).join("")}</div>` : "";
+    box.innerHTML = items.length ? `<div class="cx-pgtd"><div class="cx-pgtd-head"><b>☑️ To-do for this ${(cx.target(pageId) || {}).isType ? "type" : "page"}</b><span class="cx-dim">${items.length} open</span><button type="button" class="cx-btn cx-btn-ghost" data-add>＋ Add</button></div>${items.map((i) => { const l = TD.listById(t, i.list); return `<div class="cx-pgtd-row" data-id="${esc(i.id)}"><button type="button" class="cx-td-chk${i.type === "decision" ? " is-dec" : ""}" data-chk>${i.type === "decision" ? "?" : ""}</button><span class="cx-pgtd-text">${textHtml(i.text.replace(new RegExp("⟦" + pageId + "⟧", "g"), "⟦" + pageId + "⟧"))}</span><span class="cx-td-lchip" data-list="${esc(i.list)}" style="--k:${colorVar(l ? l.color : "gray")}">${esc(l ? l.icon + " " + l.name : "📥 Inbox")}</span></div>`; }).join("")}</div>` : "";
     box.querySelectorAll("[data-chk]").forEach((b) => (b.onclick = () => { const id = b.closest("[data-id]").dataset.id; cx.todoOps([{ op: "put", coll: "items", value: { id, done: true } }]); }));
     box.querySelectorAll("[data-list]").forEach((b) => (b.onclick = () => { lsSet("cx.todo.sel", b.dataset.list); cx.openPage("todo:" + b.dataset.list); }));
-    box.querySelectorAll(".cx-td-link").forEach((a) => (a.onclick = (e) => { e.preventDefault(); if (cx.pages.has(a.dataset.page) && a.dataset.page !== pageId) cx.openPage(a.dataset.page); }));
+    box.querySelectorAll(".cx-td-link").forEach((a) => (a.onclick = (e) => { e.preventDefault(); if (cx.target(a.dataset.page) && a.dataset.page !== pageId) cx.openPage(a.dataset.page); }));
     const add = box.querySelector("[data-add]"); if (add) add.onclick = () => addTodoForPage(pageId);
   };
   const off = cx.on((w) => { if (w === "todos" || w === "pages") draw(); }); draw(); cx.refreshTodos();
@@ -483,6 +509,6 @@ export function renderPageTodos(box, pageId) {
 }
 /** A new to-do (in the Inbox) that links the page; asks for the text. */
 export async function addTodoForPage(pageId) {
-  const text = await askText("New to-do for this page", "What needs doing?"); if (!text) return null;
+  const text = await askText("New to-do for this " + ((cx.target(pageId) || {}).isType ? "type" : "page"), "What needs doing?"); if (!text) return null;
   const id = TD.newId("i"); await cx.todoOps([{ op: "put", coll: "items", value: { id, list: TD.INBOX, text: text.trim() + " ⟦" + pageId + "⟧", type: /\?$/.test(text.trim()) ? "decision" : "task" } }]); cx.toast("To-do added to the Inbox"); return id;
 }

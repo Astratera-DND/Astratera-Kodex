@@ -69,7 +69,7 @@ const indent = (s, pad, skipFirst = false) => String(s).split("\n").map((l, i) =
  * event(id) -> { title, when, text, doc } | null, eventsOfPage() -> [{ title, when }], skipStat }.
  */
 function renderDoc(doc, ctx = {}, mode = "md") {
-  const md = mode === "md"; const c = { mention() {}, check: () => null, image() {}, card: () => null, event: () => null, eventsOfPage: () => [], ...ctx };
+  const md = mode === "md"; const c = { mention() {}, speaker: () => "", check: () => null, image() {}, card: () => null, event: () => null, eventsOfPage: () => [], ...ctx };
   const wrap = (t, l, r) => { const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(t); return m[2] ? m[1] + l + m[2] + r + m[3] : t; };
   const inline = (nodes) => (nodes || []).map((n) => {
     if (n.type === "text") {
@@ -84,6 +84,7 @@ function renderDoc(doc, ctx = {}, mode = "md") {
     }
     if (n.type === "hardBreak") return md ? "  \n" : "\n";
     if (n.type === "dcCheck") { const id = n.attrs && n.attrs.id; const ch = id ? c.check(id) : null; if (!id) return ""; const lab = ch ? ch.label : "DC check"; return md ? `[DC check: ${String(lab).replace(/[\[\]]/g, "")}](kodex-check:${id})` : "DC check: " + lab; } // the same marker Kurator maps to / from [[DCCHECK:id]]
+    if (n.type === "formula") return (n.attrs && n.attrs.text) || "";
     if (n.type === "cultureRef") return (n.attrs && n.attrs.title) || "";
     if (n.type === "pageMention") { const id = n.attrs && n.attrs.id; if (id) c.mention(id); const l = (n.attrs && n.attrs.label) || ""; return md && id ? `[${escMd(l)}](kodex:${id})` : l; }
     return textOf(n);
@@ -91,13 +92,17 @@ function renderDoc(doc, ctx = {}, mode = "md") {
   const blocks = (nodes, o = {}) => (nodes || []).map((n) => block(n, o)).filter((s) => s !== "" && s != null).join("\n\n");
   const listOf = (n, o) => (n.content || []).map((li, i) => {
     const kids = li.content || []; const bullet = n.type === "orderedList" ? `${((n.attrs && n.attrs.start) || 1) + i}. ` : n.type === "taskList" ? (md ? (li.attrs && li.attrs.checked ? "- [x] " : "- [ ] ") : (li.attrs && li.attrs.checked ? "[x] " : "[ ] ")) : md ? "- " : "• ";
-    const first = kids[0] ? block(kids[0], o) : ""; const rest = kids.slice(1).map((k) => block(k, o)).filter(Boolean).join("\n");
+    const lvl = (li.attrs && li.attrs.level) || 0; const f0 = kids[0] ? block(kids[0], o) : ""; const first = f0 && md && lvl ? "#".repeat(lvl) + " " + f0 : f0; const rest = kids.slice(1).map((k) => block(k, o)).filter(Boolean).join("\n");
     return bullet + indent(first, " ".repeat(bullet.length), true) + (rest ? "\n" + indent(rest, " ".repeat(bullet.length)) : "");
   }).join("\n");
   const cellText = (cell) => blocks(cell.content).replace(/\s*\n+\s*/g, " ").replace(/\|/g, "\\|");
   function block(n, o) {
     switch (n.type) {
       case "paragraph": return inline(n.content);
+      case "dialogMarker": { // where a Dialog section sits on a place: its lines are their own topic `kodex-dialog:<key>`, here is only the marker
+        const who = n.attrs && n.attrs.who ? String(c.speaker(n.attrs.who) || "") : ""; const key = (n.attrs && n.attrs.key) || "";
+        return md ? `[Dialog${who ? ": " + escMd(who) : ""}](kodex-dialog:${key})` : "Dialog" + (who ? ": " + who : "");
+      }
       case "heading": return md ? "#".repeat(Math.min(6, (n.attrs && n.attrs.level) || 1)) + " " + inline(n.content) : inline(n.content);
       case "bulletList": case "orderedList": case "taskList": return listOf(n, o);
       case "blockquote": return indent(blocks(n.content, o), "> ").replace(/^(?=.)/gm, (m, off, str) => m).split("\n").map((l) => (l.startsWith("> ") ? l : l ? "> " + l : ">")).join("\n");
@@ -110,7 +115,7 @@ function renderDoc(doc, ctx = {}, mode = "md") {
         return ["| " + pad(rows[0]).join(" | ") + " |", "|" + " --- |".repeat(w), ...rows.slice(1).map((r) => "| " + pad(r).join(" | ") + " |")].join("\n");
       }
       case "toggle": {
-        const kids = n.content || []; const title = inline((kids[0] && kids[0].content) || []); const lvl = (n.attrs && n.attrs.level) || 0; const rest = blocks(kids.slice(1), o);
+        const kids = n.content || []; const ck = n.attrs && (n.attrs.check === true ? "☑ " : n.attrs.check === false ? "☐ " : ""); const title = ck + inline((kids[0] && kids[0].content) || []); const lvl = (n.attrs && n.attrs.level) || 0; const rest = blocks(kids.slice(1), o);
         const head = md ? (lvl ? "#".repeat(lvl) + " " + title : title ? "**" + title + "**" : "") : title; return [head, rest].filter(Boolean).join("\n\n");
       }
       case "columnList": return blocks((n.content || []).flatMap((col) => col.content || []), o);
@@ -235,6 +240,17 @@ function buildPackage(src, rootId, options, { now = new Date() } = {}) {
   const kept = plan.items.filter((i) => i.role === "root" || !o.exclude.includes(i.id)); const items = kept.filter((i) => i.role !== "embedded" && i.kind !== "collection"); const embeddedOf = (hostId) => kept.filter((i) => i.role === "embedded" && i.hostId === hostId); const ids = new Set(items.map((i) => i.id));
   const metas = src.listPages(); const byId = new Map(metas.map((m) => [m.id, m])); const roles = mergeRoles((src.settings() || {}).sectionRoles);
   const wsKey = encodeURIComponent(src.name || (src.settings() || {}).name || "workspace"); const warnings = [];
+  // Dialog sections on places: give each one its stable key (once, on the page) and make every speaker an entity of the package ("speaker"), also when the options would not include that NPC
+  for (let k = 0; k < items.length; k++) {
+    const host = items[k]; const place = TG.isPlace(host.kind);
+    if (place && typeof src.ensureDialogKeys === "function") { try { src.ensureDialogKeys(host.id); } catch (e) { /* the export still works with derived keys */ } }
+    const pg = src.getPage(host.id); if (!pg) continue;
+    for (const d of TG.scanDialogs(pg.doc || { type: "doc", content: [] }, { place, pageId: host.id }).list) {
+      const w = d.who && byId.get(d.who); if (!w || ids.has(w.id)) continue;
+      ids.add(w.id); items.push({ id: w.id, title: w.title || "Untitled", type: w.type || "page", kind: kindOf(w.type), role: "speaker", via: null, source: "speaker", presentIn: [] });
+    }
+  }
+
   let tlData = null; const tld = () => { if (!tlData) { try { tlData = src.timelineData(); } catch (e) { tlData = { timelines: [], events: [], players: [] }; } } return tlData; };
   const eventInfo = (id) => { const d = tld(); const ev = d.events.find((e) => e.id === id); if (!ev) return null; const tl = d.timelines.find((t) => t.id === ev.timeline); return { title: ev.title, when: tl ? TL.fmtRange(tl, ev, d.events.filter((e) => e.timeline === tl.id)) : "", text: ev.text || "", doc: ev.doc || null }; };
   const assets = new Set();
@@ -247,20 +263,27 @@ function buildPackage(src, rootId, options, { now = new Date() } = {}) {
   for (const c of plan.conflicts || []) if (ids.has(c.id)) warnings.push(`${c.title}: shown as a card on ${c.card} but part of ${c.own} in the Atlas – exported inside ${c.card}`);
   const entities = items.map((it) => {
     const m = byId.get(it.id); const page = src.getPage(it.id) || { doc: { type: "doc", content: [] }, props: [], tags: [] };
-    const doc = expandSynced(page.doc || { type: "doc", content: [] }, getSynced);
+    const doc0 = expandSynced(page.doc || { type: "doc", content: [] }, getSynced);
+    // places: every Dialog section is replaced by a marker at its position (the lines are a topic of their own, see `toggles`)
+    const place = TG.isPlace(it.kind); const dscan = place ? TG.scanDialogs(doc0, { place: true, pageId: it.id }) : null; const doc = dscan ? dscan.doc : doc0;
     const mentions = new Set(); const images = new Set();
     const ctx = {
       check: (id) => { const ch = dcById.get(id); if (ch) usedChecks.add(id); return ch ? { label: DCM.labelOf(ch) } : null; },
       mention: (id) => { if (id !== it.id) mentions.add(id); }, image: (s) => { if (s && !/^(https?:|data:)/.test(s)) images.add(s); },
       card: (id) => { const cm = byId.get(id); if (!cm) return null; const cp = src.getPage(id); const sd = cp && summaryOf(expandSynced(cp.doc, getSynced)); return { title: cm.title || "Untitled", summary: sd ? keepBreaks(renderDoc(sd, {}, "text")).slice(0, 300).trim() : "" }; },
       event: eventInfo, eventsOfPage: () => tld().events.filter((e) => (e.pages || e.linked || []).includes(it.id)).map((e) => eventInfo(e.id)).filter(Boolean),
+      speaker: (id) => (byId.get(id) || {}).title || "",
       skipStat: true, // the stat block goes into `statblock`, not into the text
     };
     const render = (nodes, mode) => renderDoc({ type: "doc", content: nodes }, ctx, mode);
     const secs = extractSections(doc, roles); let hiddenLeft = 0;
     const sections = [];
     // toggle lists (toggles without a role): on an NPC page dialogue topics, on a location page sections – each its own target, not part of the page text
-    const toggles = TG.toggleTopics(doc, it.kind); const toggleNodes = new Set(toggles.map((t) => t.node));
+    const plainTopics = TG.toggleTopics(doc, it.kind, { pageId: it.id });
+    // the topic a marker sits in: the page text (`description`), a section's target, or the toggle topic it is inside
+    const placedIn = (d) => { const top = (doc.content || [])[d.top]; if (!top || top.type === "dialogMarker") return "description"; if (isSection(top)) return KM.keyOfRole("location", top.attrs.role) || null; const pt = plainTopics.find((t) => t.path.length === 1 && t.path[0] === d.top); return pt ? "beat:" + pt.key : "description"; };
+    const dialogTopics = dscan ? dscan.list.filter((d) => { const top = (doc.content || [])[d.top]; return !(top && isSection(top) && !o.hidden && isHidden(top, roles)); }).map((d) => ({ key: d.key, title: d.title, node: d.node, path: d.path, container: "assigned", who: d.who, placeDialog: true, placedIn: placedIn(d) })) : [];
+    const toggles = [...dialogTopics, ...plainTopics]; const toggleNodes = new Set(toggles.map((t) => t.node));
     const secNodes = (doc.content || []).filter(isSection);
     for (const [si, s] of secs.entries()) {
       if (toggleNodes.has(secNodes[si])) continue; // a Dialog section with a speaker: its own topic (see `toggles`)
@@ -302,7 +325,7 @@ function buildPackage(src, rootId, options, { now = new Date() } = {}) {
       parentId: it.kind === "location" && it.role !== "root" ? (it.parentId && ids.has(it.parentId) ? it.parentId : m && m.placeParent && ids.has(m.placeParent) ? m.placeParent : null) : null, presentIn: it.kind === "location" ? undefined : (it.presentIn || (m && m.places) || []).filter((x) => ids.has(x)), path: path.map((p) => p.name),
       sections, body, quotes,
       embeddedItems,
-      toggles: toggles.map((t) => ({ key: t.key, title: t.title, container: t.container, ...(t.who ? { dialog: true, assignee: { id: t.who, name: (byId.get(t.who) || {}).title || "", kuratorId: ((src.getPage(t.who) || {}).external || {}).kurator ? src.getPage(t.who).external.kurator.id || null : null } } : {}), markdown: render(TG.bodyOf(t.node), "md"), text: render(TG.bodyOf(t.node), "text") })).filter((t) => t.markdown || t.text),
+      toggles: toggles.map((t) => ({ key: t.key, title: t.title, container: t.container, ...(t.who || t.placeDialog ? { dialog: true, ...(t.placedIn ? { placedIn: t.placedIn } : {}), assignee: t.who ? { id: t.who, name: (byId.get(t.who) || {}).title || "", kuratorId: ((src.getPage(t.who) || {}).external || {}).kurator ? src.getPage(t.who).external.kurator.id || null : null }  : null } : {}), markdown: render(TG.bodyOf(t.node), "md"), text: render(TG.bodyOf(t.node), "text") })).filter((t) => t.markdown || t.text),
       statblock: sbs[0] ? toKurator(sbs[0]) : null, extraStatblocks: sbs.slice(1).map((s) => ({ name: s.name || "", statblock: toKurator(s) })),
       props: (page.props || []).map((p) => ({ name: p.name, type: p.type, value: propText(p.value) })).filter((p) => p.name && p.value !== ""),
       cover, images: [...images].filter((s) => s !== cover), image: cover ? { file: cover, kind: "cover" } : ([...images][0] ? { file: [...images][0], kind: "image" } : null),
@@ -322,7 +345,7 @@ function buildPackage(src, rootId, options, { now = new Date() } = {}) {
   }
   for (const e of entities) if (e.kind === "location" || e.kind === "npc" || e.kind === "creature" || e.kind === "encounter") e.targets = KM.targetsOf(e); // the same text Kurator maps, with hashes: the base of every later merge
   const groups = entities.filter((e) => e.kind === "location").map((e) => ({ id: e.id, name: e.name, parentId: e.parentId, type: e.type }));
-  const pkg = { format: FORMAT, version: VERSION, schema: 2, app: "kodex", exportedAt: now.toISOString(), source: { app: "Astratera Kodex", version: src.appVersion || null, workspace: src.name || (src.settings() || {}).name || "" }, options: { ...o, exclude: o.exclude }, root: rootId, scope: { rootId, entityIds: entities.map((e) => e.id) }, groups, entities, assets: [...assets].sort().map((src) => ({ src })), warnings };
+  const pkg = { format: FORMAT, version: VERSION, schema: 2, app: "kodex", features: ["dialog-markers"], exportedAt: now.toISOString(), source: { app: "Astratera Kodex", version: src.appVersion || null, workspace: src.name || (src.settings() || {}).name || "" }, options: { ...o, exclude: o.exclude }, root: rootId, scope: { rootId, entityIds: entities.map((e) => e.id) }, groups, entities, assets: [...assets].sort().map((src) => ({ src })), warnings };
   // encounter collections (a collection page as root, or the collections an exported encounter is in when it is the root): a proposal for Kurator's encounter section
   const colls = plan.root.type === "collection" ? [plan.root.id] : plan.root.type === "encounter" ? metas.filter((m) => m.type === "collection" && (m.set || []).includes(plan.root.id)).map((m) => m.id) : [];
   if (colls.length) pkg.encounterCollections = colls.map((cid) => { const m = byId.get(cid); const set = m.set || []; const dice = ENC.diceFor(set.length); const stop = (x) => (x ? { name: (x.pageId && (byId.get(x.pageId) || {}).title) || x.text || "", ...(x.pageId ? { placeId: x.pageId, inPackage: ids.has(x.pageId) } : {}) } : null); const rt = m.route || null;
@@ -341,7 +364,7 @@ function checkpointsOf(src, data, o, ids, byId, eventInfo, warnings) {
   if (o.checkpoints.scope === "linked") list = list.filter((m) => (m.pages || []).some((p) => ids.has(p)));
   const track = (id) => (tl.tracks.find((t) => t.id === id) || {}).name || "";
   const items = list.map((m) => { const ev = data.events.find((e) => e.id === m.id) || {}; const doc = ev.doc && ev.doc.content ? ev.doc : null;
-    return { id: m.id, title: m.title, rank: m.rank, current: !!m.current, track: track(m.track), text: m.text || "", markdown: doc ? renderDoc(doc, { skipStat: true }, "md") : m.text || "", kinds: ev.kinds || ["normal"], pages: (m.pages || []).filter((p) => ids.has(p)) }; });
+    return { id: m.id, title: m.title, rank: m.rank, current: !!m.current, track: track(m.track), ...(ev.sub ? { subtrack: ((((tl.tracks.find((t) => t.id === m.track) || {}).subs || []).find((x) => x.id === ev.sub)) || {}).name || "" } : {}), text: m.text || "", markdown: doc ? renderDoc(doc, { skipStat: true }, "md") : m.text || "", kinds: ev.kinds || ["normal"], pages: (m.pages || []).filter((p) => ids.has(p)) }; });
   return { timeline: { id: tl.id, name: tl.name }, current: (list.find((m) => m.current) || {}).id || null, scope: o.checkpoints.scope, items };
 }
 
@@ -357,7 +380,7 @@ assets/       the pictures the entities refer to, with the same relative paths a
 
 Every entity has: id (stable page id), kind (location | npc | creature | item | faction | folk | ship | class | encounter | note), name, summary, location.path (place names above it),
 sections[] { role, title, hidden, markdown, text }, body { markdown, text } (the page text outside the sections),
-toggles[] { key, title, markdown, text } (dialogue topics / sections); a Dialog section with a speaker is one of them: key d_…, dialog: true, assignee { id, name, kuratorId } = the NPC who says the lines, statblock (Kurator characterCard.statblock) or null,
+toggles[] { key, title, markdown, text } (dialogue topics / sections); a Dialog section with a speaker is one of them: key d_…, dialog: true, assignee { id, name, kuratorId } = the NPC who says the lines (on a location / encounter EVERY Dialog section is one, assignee null when nobody is set, placedIn = the target whose text holds its marker; package 'features: ["dialog-markers"]': in that text the section is only the paragraph '[Dialog: Name](kodex-dialog:<key>)', the lines are in the topic; every assignee is an entity with role "speaker" if the options did not include it), statblock (Kurator characterCard.statblock) or null,
 props[], tags[], mentions[] (other pages it links to; kodex:<id> in the markdown), links.lore (astratera-lore://… opens the page in Kodex).
 Encounters (kind "encounter") are travelling encounters from Kodex's library; encounterCollections[] lists the collections with their dice and index ranges.
 Timeline milestones (checkpoints) are only present when they were switched on for the export.

@@ -55,6 +55,8 @@ const Toggle = Node.create({
       kkey: { default: null, parseHTML: (el) => el.getAttribute("data-kkey") || null, renderHTML: (a) => (a.kkey ? { "data-kkey": a.kkey } : {}) },
       // who speaks in a Dialog section: the id of an NPC page (null = the NPC of the page the section is on)
       who: { default: null, parseHTML: (el) => el.getAttribute("data-who") || null, renderHTML: (a) => (a.who ? { "data-who": a.who } : {}) },
+      // a checkbox in front of the title (null = none, false / true = open / done)
+      check: { default: null, parseHTML: (el) => (el.getAttribute("data-check") === "on" ? true : el.getAttribute("data-check") === "off" ? false : null), renderHTML: (a) => (a.check === true || a.check === false ? { "data-check": a.check ? "on" : "off" } : {}) },
       hidden: { default: null, parseHTML: (el) => (el.getAttribute("data-hidden") === "true" ? true : el.getAttribute("data-hidden") === "false" ? false : null), renderHTML: (a) => (a.hidden === true || a.hidden === false ? { "data-hidden": String(a.hidden) } : {}) },
     };
   },
@@ -154,7 +156,7 @@ const PageMention = Node.create({
     // block + blabel: the link points at one block of that page (its `bid`, see Indent below); blabel is the text of that block when the link was made
     return { id: { default: "" }, label: { default: "" }, block: { default: null }, blabel: { default: "" } };
   },
-  parseHTML() { return [{ tag: "a[data-page-id]", getAttrs: (el) => ({ id: el.getAttribute("data-page-id"), label: el.getAttribute("data-label") || el.textContent, block: el.getAttribute("data-block") || null, blabel: el.getAttribute("data-blabel") || "" }) }]; },
+  parseHTML() { return [{ tag: "a[data-page-id]", priority: 100, getAttrs: (el) => ({ id: el.getAttribute("data-page-id"), label: el.getAttribute("data-label") || el.textContent, block: el.getAttribute("data-block") || null, blabel: el.getAttribute("data-blabel") || "" }) }]; },
   renderHTML({ node, HTMLAttributes }) {
     const { block, blabel, label, id } = node.attrs;
     return ["a", mergeAttributes({ "data-page-id": id, class: "cx-mention", href: "#" }, block ? { "data-block": block, "data-blabel": blabel || "", "data-label": label || "" } : {}), block && blabel ? label + " › " + blabel : label];
@@ -175,6 +177,23 @@ const DcCheck = Node.create({
   renderText() { return "DC check"; },
 });
 
+/**
+ * Inline formula element: a number box per variable and the result, calculated live. The formula itself is a preset in the workspace settings
+ * (`formulas`, see src/formula.js) – many elements can use the same one. `values` = the numbers typed into this element, `text` = the shown result
+ * ("Rest: 12") kept for search and export.
+ */
+const FormulaCalc = Node.create({
+  name: "formula",
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: true,
+  addAttributes() { return { formulaId: { default: "" }, values: { default: {} }, choice: { default: "" }, text: { default: "" } }; },
+  parseHTML() { return [{ tag: "span[data-formula]", getAttrs: (el) => { let values = {}; try { values = JSON.parse(el.getAttribute("data-values") || "{}") || {}; } catch (e) { /* none */ } return { formulaId: el.getAttribute("data-formula"), values, choice: el.getAttribute("data-choice") || "", text: el.textContent || "" }; } }]; },
+  renderHTML({ node, HTMLAttributes }) { return ["span", mergeAttributes({ "data-formula": node.attrs.formulaId, "data-values": JSON.stringify(node.attrs.values || {}), "data-choice": node.attrs.choice || "", class: "cx-fx" }, HTMLAttributes), node.attrs.text || "formula"]; },
+  renderText({ node }) { return node.attrs.text || ""; },
+});
+
 /** Inline link to culture lore (a marked entry or a whole Culture section, src/lore.js). Shows its title as a link; hovering shows the full text. Resolves by id. */
 const CultureRef = Node.create({
   name: "cultureRef",
@@ -183,7 +202,7 @@ const CultureRef = Node.create({
   atom: true,
   selectable: true,
   addAttributes() { return { id: { default: "" }, title: { default: "" } }; },
-  parseHTML() { return [{ tag: "a[data-culture-ref]", getAttrs: (el) => ({ id: el.getAttribute("data-culture-ref"), title: el.textContent }) }]; },
+  parseHTML() { return [{ tag: "a[data-culture-ref]", priority: 100, getAttrs: (el) => ({ id: el.getAttribute("data-culture-ref"), title: el.textContent }) }]; },
   renderHTML({ node, HTMLAttributes }) { return ["a", mergeAttributes({ "data-culture-ref": node.attrs.id, class: "cx-cref", href: "#" }, HTMLAttributes), node.attrs.title]; },
   renderText({ node }) { return node.attrs.title; },
 });
@@ -221,6 +240,16 @@ const Indent = Extension.create({
   },
 });
 
+/** A bullet / numbered / to-do item can look like a heading (level 1-3, like a toggle heading): the item stays an item. */
+const ItemStyle = Extension.create({
+  name: "itemStyle",
+  addGlobalAttributes() {
+    return [{ types: ["listItem", "taskItem"], attributes: {
+      level: { default: 0, keepOnSplit: false, parseHTML: (el) => Number(el.getAttribute("data-level") || 0), renderHTML: (a) => (a.level ? { "data-level": a.level } : {}) },
+    } }];
+  },
+});
+
 /**
  * Every extension that defines schema. `ui` lets the renderer swap in extended versions
  * (node views, keymaps) without changing the schema.
@@ -235,6 +264,7 @@ function schemaExtensions(opts = {}) {
     ColorMark,
     TaskList,
     TaskItem.configure({ nested: true }),
+    ItemStyle,
     Table.configure({ resizable: false }),
     TableRow,
     TableHeader,
@@ -259,9 +289,10 @@ function schemaExtensions(opts = {}) {
     Callout,
     PageMention,
     DcCheck,
+    FormulaCalc,
     CultureRef,
     Indent,
   ];
 }
 
-module.exports = { schemaExtensions, INDENT_TYPES, COLORS, Toggle, ColumnList, Column, ColorMark, CodeMark, PageMention, DcCheck, CultureRef, CxImage, Embed, Audio, FileBlock, Bookmark, PageLink, PageCard, DatabaseView, SharedBlock, StatBlock, BattleBlock, EncounterSet, TimelineBlock, TimelineEvent, Callout };
+module.exports = { schemaExtensions, INDENT_TYPES, COLORS, Toggle, ColumnList, Column, ColorMark, CodeMark, PageMention, DcCheck, FormulaCalc, CultureRef, CxImage, Embed, Audio, FileBlock, Bookmark, PageLink, PageCard, DatabaseView, SharedBlock, StatBlock, BattleBlock, EncounterSet, TimelineBlock, TimelineEvent, Callout };

@@ -4,10 +4,12 @@
  * and the typing shortcuts ("> " toggle, '" ' quote, "[] " to-do, "~strike~").
  */
 import { matches, isUnbound } from "../shortcuts.js";
-import { Extension, wrappingInputRule, markInputRule } from "@tiptap/core";
+import { Extension, InputRule, wrappingInputRule, markInputRule } from "@tiptap/core";
 import { Plugin, PluginKey, TextSelection, NodeSelection, Selection } from "@tiptap/pm/state";
 import { Fragment } from "@tiptap/pm/model";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { nodeWithoutBids } from "./blockLinks.js";
+import { cx } from "../cx.js";
 
 const CONTAINERS = new Set(["toggle", "blockquote", "callout", "listItem", "taskItem"]);
 const LISTS = new Set(["bulletList", "orderedList", "taskList"]);
@@ -168,13 +170,45 @@ function liftOutOfLists(editor) {
   }
 }
 
-/** Unwrap a toggle whose title holds the cursor: title becomes a paragraph, content stays as siblings. */
-function unwrapToggle(editor) {
+const isCheck = (v) => v === true || v === false;
+/** The container (toggle / bullet, numbered or to-do item) whose TITLE line is the one at `$pos`: { kind: "toggle" | "item", node, pos } or null. */
+function titleCtx(state, $pos = state.selection.$from) {
+  let d = $pos.depth; while (d > 0 && !$pos.node(d).isTextblock) d--; if (d < 2 || $pos.index(d - 1) !== 0) return null;
+  const parent = $pos.node(d - 1), name = parent.type.name, pos = $pos.before(d - 1);
+  return name === "toggle" ? { kind: "toggle", node: parent, pos } : name === "listItem" || name === "taskItem" ? { kind: "item", node: parent, pos } : null;
+}
+/** Every container whose title is inside the selection, and how many other (plain) text lines the selection touches. */
+function titleCtxs(state) {
+  const { from, to } = state.selection; const items = []; const seen = new Set(); let plain = 0;
+  state.doc.nodesBetween(from, to, (n, pos) => { if (!n.isTextblock) return; const c = titleCtx(state, state.doc.resolve(pos + 1)); if (!c) plain++; else if (!seen.has(c.pos)) { seen.add(c.pos); items.push(c); } });
+  return { items, plain };
+}
+/** The heading level the cursor line has: its heading, or the level its toggle / item carries. */
+function lineLevel(state) {
+  const c = titleCtx(state); if (c) return c.node.attrs.level || 0;
+  const { $from } = state.selection; let d = $from.depth; while (d > 0 && !$from.node(d).isTextblock) d--; const tb = $from.node(d); return tb && tb.type.name === "heading" ? tb.attrs.level : 0;
+}
+/** After a line was turned into / out of a list or to-do: give the new item the heading look the line had, or turn it back into a heading when it is a plain line again. */
+function carryLevel(editor, level) {
+  if (!level) return;
+  const c = titleCtx(editor.state);
+  if (c && c.kind === "item") { if ((c.node.attrs.level || 0) !== level) editor.view.dispatch(editor.state.tr.setNodeMarkup(c.pos, undefined, { ...c.node.attrs, level })); }
+  else if (!c) editor.chain().focus().setHeading({ level }).run();
+}
+
+/** Unwrap a toggle whose title holds the cursor: title becomes a paragraph, content stays as siblings. `carry`: its heading look / checkbox stay (as heading / to-do). */
+function unwrapToggle(editor, carry = false) {
   const { state, view } = editor; const { $from } = state.selection; const m = movableAt(state, $from);
   if (!m || m.node.type.name !== "toggle") return false;
+  const level = m.node.attrs.level || 0, check = m.node.attrs.check;
   const tr = state.tr.replaceWith(m.start, m.end, m.node.content);
   tr.setSelection(TextSelection.create(tr.doc, m.start + 1));
-  view.dispatch(tr); return true;
+  view.dispatch(tr);
+  if (carry) {
+    if (isCheck(check)) { editor.chain().focus().toggleTaskList().run(); const c = titleCtx(editor.state); if (c && c.kind === "item") editor.view.dispatch(editor.state.tr.setNodeMarkup(c.pos, undefined, { ...c.node.attrs, checked: check === true, level })); }
+    else if (level) editor.chain().focus().setHeading({ level }).run();
+  }
+  return true;
 }
 
 /** Several blocks selected: the first line becomes the title of a toggle, the lines below it (lists, paragraphs …) its content. */
@@ -189,7 +223,9 @@ function toggleRange(editor) {
 
 function toggleBlock(editor) {
   if (toggleRange(editor)) return true;
-  if (unwrapToggle(editor)) return true;
+  if (unwrapToggle(editor, true)) return true;
+  // what the line already is (heading look, to-do box) goes along into the toggle
+  const c0 = titleCtx(editor.state); const lvl0 = lineLevel(editor.state); const chk0 = c0 && c0.node.type.name === "taskItem" ? c0.node.attrs.checked === true : null;
   liftOutOfLists(editor);
   const { state, view } = editor; const { $from } = state.selection;
   let d = $from.depth; while (d > 0 && !$from.node(d).isTextblock) d--;
@@ -198,22 +234,41 @@ function toggleBlock(editor) {
   if (tb.type.name === "codeBlock") return false;
   const toggleType = state.schema.nodes.toggle;
   const title = state.schema.nodes.paragraph.create(null, tb.content);
-  const toggle = toggleType.create({ open: true, level: tb.type.name === "heading" ? tb.attrs.level : 0 }, title);
+  const toggle = toggleType.create({ open: true, level: tb.type.name === "heading" ? tb.attrs.level : lvl0, check: chk0 }, title);
   const from = $from.before(d); const tr = state.tr.replaceWith(from, from + tb.nodeSize, toggle);
   tr.setSelection(TextSelection.create(tr.doc, Math.min(from + 2 + ($from.parentOffset), tr.doc.content.size)));
   view.dispatch(tr); return true;
 }
 
+/** Heading look (1-3) or none (0) for the selected lines: a toggle / list item / to-do keeps being what it is and gets the look as an attribute, a plain line becomes a heading. */
+function setLevel(editor, lvl) {
+  const { items, plain } = titleCtxs(editor.state);
+  if (items.length) { const tr = editor.state.tr; for (const c of items) tr.setNodeMarkup(c.pos, undefined, { ...c.node.attrs, level: lvl }); editor.view.dispatch(tr); }
+  if (plain || !items.length) return lvl ? editor.chain().focus().setHeading({ level: lvl }).run() : editor.chain().focus().setParagraph().run();
+  editor.commands.focus(); return true;
+}
+/** A line that is the title of a toggle cannot be a list item or a code block (the title is a text line): say so instead of tearing the toggle apart. */
+const notInToggle = (what) => { try { cx.toast(`A toggle title cannot be ${what} – write it inside the toggle instead`, { ms: 3200 }); } catch (e) { /* no UI */ } return true; };
+
 export function setBlockType(editor, kind) {
   const c = () => editor.chain().focus();
+  const { items } = titleCtxs(editor.state); const toggles = items.filter((x) => x.kind === "toggle");
   switch (kind) {
-    case "text": unwrapToggle(editor); liftOutOfLists(editor); return c().setParagraph().run();
-    case "h1": case "h2": case "h3": { unwrapToggle(editor); liftOutOfLists(editor); return c().setHeading({ level: Number(kind[1]) }).run(); }
-    case "todo": return c().toggleTaskList().run();
-    case "bullet": return c().toggleBulletList().run();
-    case "numbered": return c().toggleOrderedList().run();
+    case "text": {
+      if (items.some((x) => (x.node.attrs.level || 0) > 0)) return setLevel(editor, 0); // first press: only the heading look goes
+      unwrapToggle(editor); liftOutOfLists(editor); return c().setParagraph().run();
+    }
+    case "h1": case "h2": case "h3": return setLevel(editor, Number(kind[1]));
+    case "todo": {
+      if (toggles.length) { const tr = editor.state.tr; const off = toggles.some((x) => isCheck(x.node.attrs.check)); for (const x of toggles) tr.setNodeMarkup(x.pos, undefined, { ...x.node.attrs, check: off ? null : false }); editor.view.dispatch(tr); editor.commands.focus(); return true; }
+      const lvl = lineLevel(editor.state); const r = c().toggleTaskList().run(); carryLevel(editor, lvl); return r;
+    }
+    case "bullet": case "numbered": {
+      if (toggles.length) return notInToggle("a list item");
+      const lvl = lineLevel(editor.state); const r = kind === "bullet" ? c().toggleBulletList().run() : c().toggleOrderedList().run(); carryLevel(editor, lvl); return r;
+    }
     case "toggle": return toggleBlock(editor);
-    case "code": liftOutOfLists(editor); return c().toggleCodeBlock().run();
+    case "code": if (toggles.length) return notInToggle("code"); liftOutOfLists(editor); return c().toggleCodeBlock().run();
     case "quote": return c().toggleBlockquote().run();
     default: return false;
   }
@@ -336,7 +391,16 @@ export const Behaviour = Extension.create({
   addOptions() { return { onColorMenu: () => {}, onSearch: () => {}, onLink: null }; },
   addProseMirrorPlugins() {
     const editor = this.editor; const opts = this.options;
-    return [new Plugin({
+    return [
+    // the heading look of a list / to-do item (attribute `level`): the to-do item's own node view does not redraw foreign attributes, so it is set from here
+    new Plugin({
+      key: new PluginKey("cxItemLevel"),
+      props: { decorations(state) {
+        const out = []; state.doc.descendants((n, pos) => { if ((n.type.name === "listItem" || n.type.name === "taskItem") && n.attrs.level) out.push(Decoration.node(pos, pos + n.nodeSize, { "data-level": String(n.attrs.level) })); });
+        return out.length ? DecorationSet.create(state.doc, out) : null;
+      } },
+    }),
+    new Plugin({
       key: new PluginKey("cxKeys"),
       props: {
         handleDOMEvents: { copy(view) { growOverCollapsed(view); return false; }, cut(view) { growOverCollapsed(view); return false; } },
@@ -365,6 +429,14 @@ export const Behaviour = Extension.create({
       // "> " at the start of a line makes a toggle (Notion), '" ' makes a quote. "[] " is handled by the task item itself.
       wrappingInputRule({ find: /^\s*>\s$/, type: schema.nodes.toggle, getAttributes: () => ({ open: true }) }),
       wrappingInputRule({ find: /^\s*["\u201c\u201d]\s$/, type: schema.nodes.blockquote }),
+      // "[] " at the start of a toggle title puts a checkbox in front of the title (the to-do item itself cannot wrap a toggle title)
+      new InputRule({
+        find: /^\[(?:[ xX])?\]\s$/,
+        handler: ({ state, range, match, chain }) => {
+          const c = titleCtx(state, state.doc.resolve(range.from)); if (!c || c.kind !== "toggle" || isCheck(c.node.attrs.check)) return null;
+          chain().deleteRange(range).command(({ tr }) => { tr.setNodeMarkup(c.pos, undefined, { ...c.node.attrs, check: /x/i.test(match[0]) }); return true; }).run();
+        },
+      }),
       // single-tilde strikethrough like Notion: ~text~
       markInputRule({ find: /(?:^|\s)(~(?!\s+~)([^~]+)~)$/, type: schema.marks.strike }),
     ];

@@ -31,7 +31,7 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
 
   // no selection: as before
   const pg4 = await mk({ title: "Ort4", type: "location", doc: { type: "doc", content: [P("Nur Text")] } }); await open(pg4);
-  await page.click(".cx-prose p"); await page.keyboard.press("End"); await page.keyboard.press("Alt+a"); await choose("rumours");
+  await page.click(".cx-prose p"); await page.evaluate(() => window.codexApp.view.editor.commands.focus("end")); await page.waitForTimeout(200); await page.keyboard.press("Alt+a"); await choose("rumours");
   s = await shape(); check("without a selection a new empty section is added after the line", s[0] === "Nur Text" && /^toggle:rumours/.test(s[1]), s.join(" ; "));
   check("no page errors", errs.length === 0, errs.join(" | "));
   await b.close(); await srv.close(); fs.rmSync(dir, { recursive: true, force: true });

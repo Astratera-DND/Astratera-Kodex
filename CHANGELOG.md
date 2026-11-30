@@ -2,6 +2,187 @@
 
 Internal per-version notes of Astratera Kodex (newest first). For what the tool does and how to use it, see [README.md](README.md).
 
+## v0.55.0 – Dialog on places: markers, speakers, keys (Kurator handover)
+
+- **Package** gets `features: ["dialog-markers"]` (schema stays 2). On **location and encounter** pages every Dialog section – wherever it sits (page level, inside a section, inside a toggle topic, columns / callouts / quotes) – is replaced in the rendered text by one marker paragraph `[Dialog: <speaker>](kodex-dialog:<key>)` (plain text: `Dialog: <speaker>`; no speaker: `Dialog`). The lines are NOT repeated in the parent's `body` / `sections[]` / `toggles[]` / `description`; they live only in the topic `topic:d_…` target (`markdown`), which has `dialog: true`, `assignee` (`{id, name, kuratorId}` or `null`) and `placedIn` (`description` for the page text, `beat:<role>` / `note:<role>` / `summary` for a section, `beat:t_<slug>` for a toggle topic). Parent hashes are over text with markers and without dialog bodies; a dialog's own hash is its lines.
+- **Every Dialog section on a place has a key** (`kkey`, `d_…`), with or without a speaker: new ones get it when added (Alt+A), older ones are given one once on the first export (`Workspace.ensureDialogKeys`, nothing visible changes). A Dialog section with nothing in it but empty lines is not exported (no topic, no marker).
+- **Speakers are entities:** every NPC that is the assignee of an exported dialog is in `entities[]` with `role: "speaker"` (`id` = assignee id, same fields as any NPC, `presentIn: []`, so not "present here"), also when types / residents / scope would not include it; closes over speakers of speakers.
+- NPC pages are unchanged (only Dialog sections with a speaker, as topics, no markers).
+- **Import:** `mdToBlocks` reads a marker paragraph as a `dialogMarker` block; `placeDialogs` (kuratorImport.js) puts the page's own Dialog section back where the marker sits when a section / toggle text is taken, keeps Dialog sections without a marker at the end (a deleted marker never deletes anything), and drops markers when text is added ("both" / note / new section). `TG.scanDialogs`, `TG.toggleTopics(doc, kind, {pageId})`.
+- Handover answers for Kurator: `handover/kodex-dialog-markers-for-kurator.md`. Tests: `test/dialogMarkers.test.js`.
+
+## v0.54.0 – Blocks combine (heading look, checkbox, lists, toggles)
+
+- **Schema:** `toggle.check` (null | false | true, `data-check` on|off), new `ItemStyle` extension: `level` (0–3, `data-level`, `keepOnSplit: false`) on `listItem` and `taskItem`. Old documents are untouched (defaults).
+- **`setBlockType` (renderer/editor/behaviour.js)** works on the *title line* of a container (`titleCtx` / `titleCtxs`, selection aware): 1/2/3 set `level` on toggle / list item / to-do (plain lines still become headings); 0 clears a level first, then behaves as before; 4 on a toggle sets/clears `check`, elsewhere `toggleTaskList` + `carryLevel`; 5/6 `toggleBulletList/OrderedList` + `carryLevel` (list off → heading again); 7 carries level / to-do state into the toggle (`toggleBlock`) and out of it (`unwrapToggle(editor, true)`); 5/6/8 on a toggle title do nothing and toast (they used to tear the toggle apart; 1/2/4 used to unwrap it).
+- **UI:** `.cx-toggle-check` button in the toggle node view (click ticks, only when editable), `[] ` input rule in toggle titles, decoration plugin `cxItemLevel` (sets `data-level` on list / to-do items live), CSS for the heading look of items and the title box.
+- **Elsewhere:** `TD.pageTasks/setPageTask` count toggles with a box ("Checkboxes in pages"); `TD.docToText` and to-do item rendering show `☑/☐` for toggles; export writes `☑ Title` (toggle) and `- ## text` (item with a level).
+- Tests: `test/blockCombos.e2e.js` (new), additions in `todos.test.js` and `export.test.js`.
+
+## v0.53.1 – Checkboxes in to-do items
+
+- Checkboxes typed inside a to-do (`[ ]`) were drawn as a ☐/☑ glyph on its own line above the text once the field was left (the list item's paragraph kept the browser's 16 px margin and the glyph was inline). `.cx-td-rich ul.cx-td-tl li` is now a two-column grid: a 15 px box (ticked = filled with ✓, text struck through and dimmed) next to the text, nested lists in column 2, `li > p { margin: 0 }`. Same in the pinned note. Test in `test/todo.e2e.js` (box size and text beside it).
+
+## v0.53.0 – Formulas with a dropdown
+
+- **Selector formulas:** a preset may carry `select: { label, options: [{ id, name, expr }] }` (max 24 choices, ids kept, missing/duplicate ids become `o<k>`); then `expr` of the preset is unused and the element holds `choice` (node attr + `data-choice`). Variables are shared across choices. Engine (`src/formula.js`): `normalizePreset` returns `select`, new `activeOption / exprOf / allExprs`, `runPreset(preset, values, choice)` (unknown choice → first).
+- **Editor:** checkbox "A dropdown in the text picks the formula", label, per-choice name + formula (own autocomplete + status), + Add choice / ✕; Save needs every choice named (unique) and valid; quick-add chips cover all choices. Unticking brings the first choice's formula back as the single formula.
+- **Element:** `<select>` (+ small label) before the number boxes; change commits `{choice, text}`; text for search/export reads `Name (Choice): result`. Picking another formula keeps the choice if it exists, else the first. Picker lists the choice names.
+- Tests: selector block in `test/formula.test.js`, dropdown scenario in `test/formula.e2e.js`.
+
+## v0.52.0 – Formulas, table menu with a selection
+
+- **Formulas:** new inline element (`/formula`). Presets live in the workspace setting `formulas` (`[{id, name, expr, vars:[{name, def}]}]`, `cx.formulas()/saveFormula/deleteFormula`, event `formulas`); the element (`formula` node: `formulaId`, `values`, `text`) shows a number box per variable and the result, live. Many elements share a preset; editing the preset updates them all. Editor dialog (`renderer/views/formulaDialog.js`): name, formula with autocomplete (`attachFormulaInput`, `FX.suggest`: functions, variables, clauses), variable editor with defaults, quick-add buttons for unknown names, live result with the defaults. Element menu (click the name / right-click): edit, use another formula, copy result, remove. ↑/↓ change a number; works in read mode; comma or dot as decimal sign in the boxes.
+- **Engine `src/formula.js`** (safe parser, no eval): `+ - * / ÷ × ^ %`, comparison, implicit multiplication (`3 (x - 4)`, `2 RF`), functions `max min clamp round floor ceil trunc abs sign sqrt pow log avg sum if` (+ German aliases), clauses after a comma (`maximal / minimal / gerundet / aufgerundet / abgerundet`), friendly errors. `docText` / export write the shown text (`Name: 12`).
+- **Tables:** the right-click menu with insert / delete row and column is now also in the menu you get when text is selected inside a cell (before, a selection opened only the Resolve menu).
+- Tests: `formula.test.js`, `formula.e2e.js` (new, in run.js), `tablesConcepts.e2e.js`.
+
+## v0.51.0 – Sections inside toggles, Dialog asks who speaks
+
+- **Section inside a toggle:** with the cursor in the body of a plain toggle (not its title line, not a real section) Alt+A now puts the section **into that toggle** – cut at the cursor, an empty line is replaced, nested toggles use the innermost one. In a toggle's title line or inside a real section it works as before (after it). `cursorPlan` got a base depth.
+- **Dialog on an empty line:** Alt+A › Dialog on an empty line opens the NPC picker at once; the NPC becomes the speaker (`who` + `kkey` set), Esc adds the section without a speaker. `insertSection(..., { attrs })`.
+- Tests: `sectionInToggle.e2e.js` (new, in run.js).
+
+## v0.50.0 – Table rows & columns, concept handles back, own colours
+
+- **Tables:** hover a table → **+** at the right edge adds a column, **+** below adds a row, **⋯** (top right corner) opens the table menu; **right-click** in a cell does the same. Menu: insert row above / below, insert column left / right, toggle header row / column, merge / split cells (select several cells by dragging), delete row / column / table. New `renderer/editor/tables.js` (`TableTools`, overlay buttons on `document.body`, commands from TipTap's table extension).
+- **Concepts:** the small **+** and drag grip next to a line are back in the concept viewer (while editing) – `mountMiniEditor({ blockTools: true })`.
+- **Own colours for player-related and rumor events:** Timeline settings → *Event colours* (valid for all timelines). Workspace setting `kindColors {player, rumor}`, default `#d9a21b` / **`#cc18ac`**; `TL.kindColors()` validates, `applyKindColors()` sets `--k-player` / `--k-rumor` at start and on save. Reset button.
+- Tests: `tablesConcepts.e2e.js` (new, in run.js), `timelineView.e2e.js`, `timeline.test.js`.
+
+## v0.49.0 – Colours, Rows menu, a better Today panel, pick-an-event, drag order
+
+- **Colours:** player-related = the former rumor orange (`--k-player #d9a21b`), rumors = purple (`--k-rumor #9b6bd6`, changed to `#cc18ac` in v0.50.0). The player bands on the sides of cards and panel items are 9 px wide (were 5).
+- **Rows (hide / fold):** header button **Rows** – an eye and an arrow per track and subtrack (+ Show all / Collapse all / Expand all). *Hidden* rows disappear from the lanes, the list **and the Today panel**; *folded* rows shrink to a thin lane with small markers (`.is-mini`, hover = tooltip). Also the ▾ at a lane / row name and a right-click on a name. Remembered per timeline (`cx.tl.rows` = `{hide:[…], fold:[…]}`, keys `track` / `track/sub`). The calendar still uses every event, hidden or not.
+- **Today panel:** now by **days** (`TL.playState(tl, events)` → `now | past | ahead` + `age`; without days by order). *Now* = running at the playhead (player, rumor, then the rest), *Earlier* = newest first by when it ended, **fading with age** (`--f`), ongoing ones bright with a colour bar. This fixes milestones that come later in the order but already ended being missing / in the wrong place. **By time | By track** (collapsible track groups, 5 each + more), filter chips (*Now only · Players · Rumors · Unused · Newest per track*) and a text filter – remembered (`cx.tl.side`).
+- **Position without a giant menu:** the Position select is short now (Keep / Where you clicked / At the start / At the end / Linked: …). **Pick on the timeline** hides the window, shows a bar, you click the event, then choose *Starts when it ends* or *Starts when it starts*; **Choose from a list…** is a searchable list by track sorted by time. *Until* works the same way (`Pick…`, ✕). New link mode `event.afterAt: "end" | "start" | null` (`TL.withDays` anchors on the end / the start; “starts with” joins the column of the event). **Fix:** a link and an own start day no longer fight – picking a link clears the start day (and a derived end), typing a start day removes the link.
+- **Tracks dialog:** drag the ⠿ grip to order tracks (their subtracks go with them) and subtracks within their track (pointer based, drop line); the ▲▼ buttons are gone.
+- Tests: `timelineView.e2e.js` (new, in run.js), `timeline.test.js`, `timeline.e2e.js` / `timeDays.e2e.js` / `subtracks.e2e.js` follow the new menus.
+
+## v0.48.0 – Playhead on days, dragging in Days view, plus-click, player tracks
+
+- **Playhead snaps to days (Days view):** dropping the playhead picks a whole **day** (or the edge of a timed milestone when it is within a few pixels), not just a milestone start. It is stored as `timeline.currentDay` next to `current` (= the milestone running on that day, `TL.eventAtDay`; ties → the one that started last, a long running one beats an ended small one). `TL.playDay(tl, events)` only trusts the day while it still lies in that milestone (moving it falls back to its start); `TL.infoAtDay` feeds the handle, header and Today panel (*Day 14 · 14 days since the beginning*). Setting the playhead on a milestone (Order view, menu, Today button) clears the day; deleting the milestone too (`store.saveTimeline` / `deleteEvent`).
+- **Dragging in edit mode works in Days view again:** move a card = new start day with the same length (`day`, `len`, `dayEnd:null`, link `after` removed); the left edge changes the start (end stays), the right edge the length (a milestone whose start is only implied keeps its link). Whole days; snaps to the edges of other timed milestones. Lane / row drags as before; ranges still cannot be dragged in Days view. Fit now uses the width of the lanes (the side panel used to be counted).
+- **Ctrl + click on a lane:** the cursor turns into a **plus** while Ctrl (⌘) is held; a click creates an event in that track and subtrack row and opens the editor – history: at the clicked year; Order view: in the clicked column (Position “Where you clicked”); Days view: at the clicked day (start day filled in, placed in the milestone running then or after the latest one). Not on cards / ranges / history lanes.
+- **Player tracks:** `track.type = "player"` (Tracks… › *👥 Player track*; a 👥 shows in the lane label). New events in such a track are player related (`store.addEvent` when no `kinds` given; the editor switches the Type chips when the Track changes until you picked a type yourself).
+- Tests: `timelinePlus.e2e.js` (new, in run.js), `timeline.test.js`.
+
+## v0.47.0 – Position links + to-scale days
+
+- **Fix – the Position menu forgot “After: …”:** it only picked a rank (a new column shared by *all* tracks – hence the gap in the other tracks) and was never stored, so editing an event showed “Keep position” again. Now the choice is a **stored link** (`event.after` = id of the event it follows, milestones only): the event **starts when that event ends** (`TL.withDays`: link → the followed event's end, else its start). The menu re-opens on *After: X – linked*; *Keep the place, remove the link* and *Start / End of the timeline* drop it; saving untouched keeps it. Deleting the followed event clears the link (`store._cleanAfter`).
+- **No more gaps:** “After X” on another track **joins the column right after X** (`TL.atJoin`) instead of opening a new column for every track. Only an event of the *same* track already sitting there gets a column of its own (a half step between). So Track 2 event 1 after Track 1 event 1 sits in the same column as Track 1 event 2.
+- **Days view (new default when days exist):** header toggle **Order | Days**. Days draws the milestones **to scale like the history mode** – left edge = start day, width = length (min. card width) – on an axis “Day 0 / 5 / 10 …”. Untimed milestones are *estimated* between the known days (`TL.dayLayout`, dashed card, “≈” in the tooltip). Playhead, sample, zoom (Ctrl+wheel / −/+ / Fit) work in days; the playhead snaps to the nearest event start. Order is the old equal-step view. In Days view horizontal drag / stretch in edit mode is off (lane / row drags still work).
+- Tests: `timeline.test.js` (links, chains, dayLayout, atJoin, store), `timeDays.e2e.js` (the Position scenario, widths ∝ days, Order/Days).
+
+## v0.46.1 – a length alone is enough
+
+- **Fix:** a milestone that only had a *length* (e.g. "Lasts 14 days") had no place on the calendar, so the playhead kept saying day 0. Now it **starts where the milestones before it end** (`TL.withDays`: latest known end of the earlier columns; the very first milestone starts at day 0), so day 0 → "14 days" → the next milestone is *at least day 14*. The card, axis, playhead, counters, day sample and the Kurator export all use the implied days; the tooltip says when a start is implied. The editor hint says so too.
+
+## v0.46.0 – Days on milestone timelines
+
+- **Time per milestone (optional):** `day` (start), `len` (length), `dayEnd` (end) – any two give the third (`TL.normalizeDays`; start + length win when all three arrive). Entered as "14", "2 weeks", "36 h" (`TL.parseDays`). Editor: *Starts on day / Lasts / Ends on day* (the field typed longest ago is the calculated one, shown dimmed) and a **Major event** checkbox (`event.major`, ⚑ on cards). Milestones without days stay purely relative; history events have none.
+- **One calendar for all tracks (`TL.dayColumns / timeAt`):** every timed milestone pins its column; between pins the calendar interpolates, before / after it gives bounds. **Axis:** `#3` plus *Day 4–18* and *+4d* (gap to the previous known end). **Playhead:** shows its day (*Day 25*), or what is known (*Day 14+*); header line and Today panel: *N days since the beginning · N days since “last major event”* (`+` = at least). Cards show their days; a day that contradicts the order gets a ⚠ in its tooltip (`TL.dayConflicts`).
+- **Day sample:** on milestones too – hover shows the day (≈ when guessed between two known points), a click pins it (× removes), like the year sample in history.
+- **Zoom:** Ctrl+wheel and −/+ now zoom around the **sample if set, else the playhead** (history: *Now*) when it is on screen, else around the mouse. Milestone timelines can be zoomed now as well (column spacing; cards narrow a little when zoomed out) – before, Ctrl+wheel there zoomed the whole window.
+- Kurator export: checkpoints carry optional `day`, `length`, `dayEnd`, `major` when set.
+- Tests: `timeDays.e2e.js` (new), `timeline.test.js`.
+
+## v0.45.0 – Timeline subtracks
+
+- **Subtracks:** a track can have any number of extra rows (max 12) inside its lane – campaign (milestones) and history timeline alike. The main row stays first, subtracks follow in your order; each row is labelled in the lane's name column and sits on its own faintly tinted band.
+- **Colours:** a new subtrack gets a random shade (brighter / darker, kept apart from the other rows) of the track colour; the ☀ slider changes it, the dot sets an own colour (reset = back to the shade). Cards, list mode, the block view and the editor dot use the row colour; an event's own colour still wins.
+- **Tracks… dialog:** per track *+ Subtrack*, rename, shade slider, colour, move up / down, remove (its events go back to the main row). Event editor: a **Subtrack** picker appears when the track has any. **Edit mode:** drag a card vertically onto another row (or lane) to move it. "With text" mode and the list keep working (the list chip shows *Track · Subtrack*).
+- Data: `track.subs: [{ id, name, shade (-0.4…0.4), color|null }]`, `event.sub` (null = main row); older files load unchanged. The Kurator export gets an optional `subtrack` name on checkpoints.
+- Tests: `subtracks.e2e.js` (new), `timeline.test.js`.
+
+## v0.44.0 – Lore page: less clutter
+
+- **Marked passages are not shown twice:** in “All”, a Culture section card shows the passages that were marked out of it as a small link (🎎 *title* – marked as its own entry) instead of repeating their text, as long as that entry is on screen. It works through the `xlink = lore:<id>` mark the linked blocks carry on the page; entries made before live links existed (no mark) still show twice. “Whole sections” always shows the complete section.
+- **Groups are folded at first:** a folded page group shows its name, the titles of its lore in one line and the count. **Fold all / Unfold all** (top right) – remembered between visits (`cx.lore.open`, the open page groups; `cx.lore.collapsed`, folded folk / place / other headings). A search opens every group with a hit; a link to one lore (`lore:<id>`) opens its group.
+- **Compact view** (Cards | Compact, remembered): one line per lore – kind, title, first line, *Open in page* / *Edit* on hover; click a row to read it in full right there.
+- Tests: `loreLayout.e2e.js` (new); `lore.e2e.js` / `liveLink.e2e.js` unfold first.
+
+## v0.43.1 – Lore page colours, Ctrl+K finds type pages, all windows come back
+
+- **Lore page:** every page group (Forgekin, Warborn …) is a tinted panel with its own colour and a coloured edge, so you see where one area ends and the next begins. The colour is stable per page (hash of the page id; six hues) and neighbours never share one.
+- **Ctrl+K finds type overview pages:** searching “npc” lists *NPC pages* (badge *Type*) first; Enter opens the overview (`typeHits` in search.js – only types that have pages, plural “s” tolerated, Concepts open the Concepts viewer). In the “everything” and the page-type scope.
+- **Several windows survive a restart (Electron):** `config.windowSession = { dir, list: [{ win, bounds }] }` is kept up to date (open / move / resize / close) and written when the app quits; at start every window comes back at its place with its own tabs (`?win=<id>` → `tabs.w<id>` in localStorage). Closing one of several windows on purpose removes it from the session; when you close the windows one by one, the last one is what comes back (quit with Ctrl+Q / File › Quit to keep all). New window (Ctrl+Shift+N) now has its own tab list (`fresh=1`) – before it shared the main window's tabs. Reloading a torn-off window keeps its tabs (the `tab` / `fresh` parameters are removed from the URL once read). Switching workspace reloads every window with its own id. Pure helpers `nextWinId`, `sessionFor` in `electron/windowState.js` (tested; the Electron part itself is not runnable here).
+
+## v0.43.0 – Culture lore on Alt+K, images beside anything
+
+- **Culture lore search:** Alt+K opens the search on Concepts as before; **Alt+K again switches to Culture lore** (and once more back to Concepts). The scope lists marked lore entries and whole Culture sections (full-text over title, text and source page; `loreHits` in `renderer/views/search.js`). **Enter opens the item in the right-hand side panel** (like a concept; `mountLorePeek` in `renderer/views/lore.js`, `openPeek("lore:<id>")` in app.js; “Open in Lore” = the Lore page focused on it, “Open in page” = where it is written), **Shift+Enter** the Lore page, **Ctrl+Enter** a new tab. In the Concepts viewer a second Alt+K (search box focused) opens the lore search. Scope chip “Culture lore” (not part of the Ctrl+K ring, like Concepts / Timeline events).
+- **Images next to text or other images:** this was always possible (drag a block / image by its grip to the left or right edge of another block, or drop an image file there → columns), but the drop zone was only a thin strip along the edge and nearly impossible to hit beside an image. `sideAt` (renderer/editor/blocks.js): beside an image the whole free space to its right (and the gutter left of it) is the zone; full-width blocks get a strip of up to 28 px (was 12). The blue cue bar shows where it lands. README explains it.
+- Tests: `loreSearch.e2e.js`, `imageSide.e2e.js` (new).
+
+## v0.42.1 – bug: clicking into a toggle list in an idea
+
+- **Bug fixed:** clicking into the text of an idea that contains a toggle list (Ctrl+Shift+7 – in the add box or in a saved idea) jumped to an empty page “This page does not exist (any more)”. Cause: a toggle's DOM carries `data-open="true"` (open state) and the Ideas click handler treated every `[data-open]` as a page link and opened the page “true”. The Ideas handler, the middle-click link list (`LINKISH`), the timeline chips, the synced manager and the search overlay now ignore `.cx-toggle`.
+- Tests: `test/ideaToggle.e2e.js` (new); `synced.e2e.js` follows the new name prompt of v0.42.0 (it was failing in the v0.42.0 suite run – the tests only, not the feature).
+
+## v0.42.0 – sections exactly at the cursor, Alt+L block links, synced block names
+
+- **Section lands exactly at the cursor** (`cursorPlan` in `renderer/views/sections.js`): the block under the cursor is cut in two when the cursor is in its middle – also a paragraph with Shift+Enter lines (a line break right at the cut is dropped, no empty line is left), a list item (the list is cut into two lists) or a quote; at the very start / end of a block nothing is cut and the section goes before / after it. Only inside something that cannot be cut (another section, a toggle, a table, columns) it still goes after that block. The second half of a cut block gets no copy of the block id. One undo step. An empty paragraph under the cursor is still replaced.
+- **Alt+A (and Alt+N) work in the Concepts viewer:** `writingTarget()` accepts the editors of the viewer (`.cx-cv-ed`) and no longer needs an open page (`view` is null there).
+- **Alt+L – copy a block link** (`linkBlockHere` in `renderer/editor/blockLinks.js`, shortcut `blockLink`, also in Settings): opens the block picker with the line of the cursor preselected (an empty line preselects the closest block above / below); Enter copies the `astratera-lore://…?block=` link, pasting it makes the chip. The selection toolbar has a ⚓ button for the same. The picker code is shared with “/ › Link to a block of this page” (`pickBlock`, `listBlocks`, `currentBlock`).
+- **New synced block asks for its name** (slash menu “Synced block (new)”, “New empty synced block” in the picker, block menu “Make synced block” – preset with the block's text); Cancel aborts, an empty name is allowed.
+- **Bug fixed – synced picker showed only “used in”:** the second line (first text of the block) was a flex child of the row and took the width of the long title; rows now wrap (`.cx-picker-item` flex-wrap, title `flex: 1 1 0; min-width: 0`).
+- Tests: `test/cursorSection.e2e.js` (cut / start / end / list / inside a section / undo / block id, Alt+L incl. toolbar and paste, Alt+A in Concepts, synced name and long-name picker); `wrapSection.e2e.js` sets its caret explicitly.
+
+## v0.41.1 – paste fix, section colours, Concepts polish
+
+- **Bug fixed – pasted mentions:** copying text with page mentions (and Culture references) and pasting it made them plain, unclickable links without thumbnails: the clipboard `<a data-page-id>` was read by the Link mark first. The mention / Culture-reference rules now have priority over links (`src/editor/schema.js`); web links stay links. Test `pasteMention.e2e.js`.
+- **Section icons keep their colour band:** the icon of a section (badge on the toggle), in the Alt+A menu and in the page outline search uses the role's colour.
+- **Concepts:** typing in a concept's title no longer throws the cursor out after every save (the view skips redrawing a field you are typing in); long category names wrap instead of being cut off (columns a little wider); the level list in the second column now lists every concept of the category *and its sub-categories* (those in a sub-category show its name), so it matches the content on the right; jumping to a concept keeps your category when possible.
+
+## v0.41.0 – Concepts
+
+- **Concepts viewer** (`renderer/views/concepts.js`, sidebar entry *Concepts*, route `concepts[:categoryId]`): pages of the new type **Concept** ("how things work"), read in three panes – main categories | the level you are in (sub-categories with a back button, and the concepts of that level) | content = all concepts of the selection and below, in the category colour. Full-text search box, fold / fold all, pin, *Edit* (texts editable in place), hide the navigation, drag a concept onto a category to move it, **+ New concept** (always created in the sidebar folder *Concepts* and in the open category).
+- **Categories** (`src/concepts.js`): a tree of any depth in the workspace settings (`conceptCats: [{ id, name, icon, color, parent, order }]`; nothing is stored until you change something – 8 defaults with icons and colours: Economy & Trade, Knowledge & Law, Communication & Media, Weapons & Gear, Ships & Travel, Survival & Environment, Energy & Technology, Sayings & Adverts). Sub-categories inherit colour and icon. Rename / icon / colour / add sub-category / move up, down, under… / delete (pages and sub-categories move up) from the **⋯** menu or right-click. A concept's category is the page field `conceptCat` (index version 13); on a concept page it is a chip in the header.
+- **Search from anywhere:** **Alt+K** (shortcut `searchConcepts`, editable in Settings) opens the search on the new scope *Concepts* (also a chip in Ctrl+K): pinned first, every row names its category, Enter = side panel, Ctrl+Enter = new tab, Shift+Enter = in the viewer. Pins: settings `conceptPins`.
+- **Split an old Concepts page** (Home › Tools, `POST /api/tools/split-concepts`): every top-level toggle becomes one concept page (one level; nested toggles stay toggles), a category is suggested from the title (German and English words), changeable per row, rows can be unticked; the source page is never changed; a second run skips what exists (`splitFrom`).
+- Icons added: scale, radioactive, gavel, broadcast, packages, building-store. Tests: `concepts.test.js`, `concepts.e2e.js`.
+
+## v0.40.0 – Linking to-dos properly, New page, middle click, tabs in their own window
+
+- **Link a to-do (to-do lists):** type `@` in an add row or in a to-do being edited and the first entry is **Link a to-do…**: a searchable list of the open to-dos with their list › group and kind. The to-do is shown right there – at the end of the add row's group, or right after the row you were editing. It stays ONE to-do (ticking it ticks it everywhere).
+- **Links can be moved:** a link has its own position (`also: [{ list, group, order }]`), so it sits among the group's own to-dos instead of at the very top. New on a linked row: ⋯ › **Move this link to…**, and the ↗ handle can be **dragged** into another group / list or before / after any row (only the link moves; the to-do stays home). Ctrl+drop of a to-do onto a row links it at that row. Old links without a position keep their place (after the group's own items). `src/todos.js`: `containerRows`, `orderAfter`, `orderBefore`.
+- **/ New page…:** asks for a name, creates the page as a sub page of the page you are on (shown in the sidebar under it) and puts a mention link where the cursor is.
+- **Middle click on any link opens it in a new tab** (mentions, to-do links, backlinks, idea links, tiles…): it is turned into a Ctrl+click; links that already handled the middle button (sidebar, database cards) are left alone.
+- **Tabs:** drag a tab out of the top bar (below it or outside the window) and it opens in a **window of its own** at the drop position (desktop app; in a plain browser a new browser tab). Each such window keeps its own tab list (`?win=N&tab=…`). Drag a tab onto another tab to reorder. Route `POST /api/window` → `workspaceHost.openTab`.
+- **Bug fixed:** with a `/` or `@` menu open, Enter in a to-do row / quick to-do / quick idea / pinned note could still commit the row instead of picking the menu entry (the menu is `position: fixed`, which the “is a menu open?” check mistook for hidden).
+- Tests: `todoLinks.test.js`, `linksUi.e2e.js`. Not tested in the sandbox: the real Electron window placement of a torn-off tab.
+
+## v0.39.4 – Ideas and to-dos can belong to a whole type
+
+- A **type overview** (Monster, NPC, Location… in the sidebar) is now a place for ideas and to-dos, like a page: the Ideas panel (button in the top bar) works there (“This type”), the badge counts them, **Alt+I** / **Alt+T** capture onto it, and the overview shows an *open to-dos for this type* strip with **＋ Add**.
+- Attach from anywhere: the page picker (Ideas target button, ⋯ › *Attach to a page or type…*, to-do ⋯ › *Link a page…*) lists the types at the top (“Type · all Monster”). An idea on a type suggests the matching tag; idea → to-do keeps the link.
+- How: the type is addressed as `type:monster` (`cx.target(id)` returns a page or a type; `cx.pageTitle` uses it). To-do links `⟦type:monster⟧` and mention chips resolve it, so nothing shows as a dead link. Existing data is unchanged.
+- **Start Kodex.bat / start-kodex.sh:** if Electron is installed but its program file (`node_modules\electron\dist\electron.exe`) is missing – an interrupted download or antivirus removing it, so `npm install` believes all is well – the script now downloads it directly (`electron\install.js`) and, if that fails, explains what to do instead of the Windows “cannot find electron.exe” box.
+- Not included: the `@` menu in page text still offers pages only. Tests: `typeAttach.e2e.js`.
+
+## v0.39.3 – Ideas round 2, d20 for DC checks, icons from one file
+
+- **One slim filter row** on the Ideas page: Everything / Inbox / On pages, three small kind icons (the active one shows its name; click it again for all kinds) and the filter box – no more wrapping into two rows. The “All kinds” chip is gone.
+- **Suggested tags** under the add box (`src/ideaSuggest.js`, pure + tested): a “This session” idea starts with the current session as its tag (today’s session, else the next one, else the latest – from the to-do calendar); an idea on a page of a type (Monster, NPC…) offers that type as a tag. One click adds it.
+- **The reverse – link to the matching page:** when the tags name a page type (“Monster”, “npc”, plural or German-case does not matter) and the idea’s text names pages of that type, the add box offers them (“Is it about this page?” / “Which page is it about?”; one click puts the idea on that page). Adding such a tag to an existing idea (menu › Add tags…) opens a small menu “Attach to ‘Dire Wolf’”.
+- **Idea → to-do:** every open idea has a **To-do** button: into the to-do Inbox or into a list/group you pick. The text (and a link to the idea’s page) becomes the to-do; the idea is marked complete.
+- **Tag cloud in a page’s idea panel:** only the tags of that page’s (or the Inbox’s) ideas, busiest first, click filters, click again clears; tags on idea rows filter too.
+- **Later / parked:** the existing “Later” kind now means “out of the way”: those ideas wait in a collapsed *Later* fold (Ideas page and panel), are not counted in the badge, and come back with menu › *Bring back from Later* (*Park for later* parks any idea). Filtering by the Later kind shows them in the list.
+- **Bug fixed:** the idea-tag colour function was named `tagColor` and silently replaced the page-tag colour function of the same name; renamed to `ideaTagColor` / `setIdeaTagColor`.
+- **DC checks use the d20 icon** everywhere (heading, sidebar, menu, chip in a page, popover, role); `docs/img/09-dc-checks.png` retaken.
+- **Icons from one file:** `scripts/make-icons.js` derives `electron/icon.png`, `renderer/icon-64.png` and `renderer/favicon-32.png` from `electron/icon.ico`; `scripts/build.js` runs it when the .ico is newer than the PNGs (also `node scripts/make-icons.js [file.ico]`).
+- README: Getting started points at the latest release (no install), banner header, “work from anywhere” in the online section. Screenshots retaken with the new logo.
+- Tests: `ideaSuggest.test.js`, `ideas3.e2e.js`; `ideas.e2e.js` follows the Later fold and kind chips.
+
+## v0.39.2 – Ideas: several tags per idea, colours, page on creation
+
+- **Bug fixed:** typing several tags (“Architects, Ruinen, Encounter, Lore”) made ONE tag. An idea now holds a list of tags (`idea.groups`; `idea.group` stays as the same list written as one line for older clients). Comma, semicolon or new line separate tags; a leading `#` is ignored; max 8 per idea, 40 characters each (`src/ideaTags.js`). Existing ideas are split automatically on first load and saved.
+- **Tag field with suggestions** (`renderer/views/tagInput.js`): suggests one existing tag at a time and completes only the word being typed (“Archi, Ru” → “Archi, Ruinen, ”); arrows + Enter/Tab, Esc. Used in the Ideas page, the quick-idea box and the tags dialog (idea ⋯ menu › Tags…, chips toggle tags on and off).
+- **Colour:** every tag has a colour – automatic and steady per name, or chosen (right-click a tag › colour; saved as `ideaGroupColors` in the workspace settings). Tag chips on ideas, in the filter row and in the dialog use it.
+- **Page on creation:** the add bar of the Ideas page has a target button (“→ Inbox ▾”): pick a page and the idea is saved there; it stays chosen until you click “✕ back to the Inbox”.
+- **Tidier tag filter row:** the busiest eight tags with open counts, “+N more ▾” for the rest, the chosen tag always visible; “Sort by tag” puts an idea under each of its tags. Right-click a tag: colour, rename / merge, remove from all ideas.
+- Tests: `ideaTags.test.js`, `ideaTags.e2e.js`; `ideas2.e2e.js` follows the new filter row.
+
 ## v0.39.1 – Polish, licence notes, Kodex icons everywhere
 
 - **Licence:** every stat block preset now carries a `source` (`srd` / `original`); the SRD 5.2 (CC-BY 4.0) attribution is in `THIRD-PARTY-LICENSES.md`, the README and the preset picker (*Licence ▸*); the code comments no longer claim the numbers follow the Monster Manual. A test keeps Sci-fi = original and the rest = SRD.

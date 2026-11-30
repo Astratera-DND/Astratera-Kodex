@@ -32,7 +32,7 @@ const ROLES = [
   R("names", "🏷", "gray", "Names", ["namen", "umgangssprachliche namen", "umgangsprachliche namen", "spitznamen", "namens ideen", "namensideen"]),
   R("rumours", "🗣", "yellow", "Rumours", ["gerüchte", "rumours", "rumors", "legenden", "legends", "volksglaube", "sagen"]),
   R("stats", "📊", "orange", "Stats", ["stats", "stat block", "statblock", "werte", "mechanik", "mechanics", "regeln", "feats", "actions", "reaktionen"]),
-  R("dcchecks", "🎯", "purple", "DC Checks", ["dc checks", "dc-checks", "dc check", "dc-check", "dcchecks", "proben", "fertigkeitsproben", "skill checks", "checks", "schwierigkeitsgrade"]),
+  R("dcchecks", ":d20:", "purple", "DC Checks", ["dc checks", "dc-checks", "dc check", "dc-check", "dcchecks", "proben", "fertigkeitsproben", "skill checks", "checks", "schwierigkeitsgrade"]),
   R("tactics", "⚔", "red", "Tactics", ["taktik", "tactics", "kampfverhalten", "combat"]),
   R("function", "⚙", "orange", "Function", ["funktion", "function", "verwendung", "wirkung", "effekt", "effects"]),
   R("inventory", "🎒", "brown", "Inventory", ["inventar", "inventory", "loot", "beute", "schatz", "ausrüstung", "waren", "sortiment"]),

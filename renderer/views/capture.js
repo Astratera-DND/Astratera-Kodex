@@ -8,6 +8,8 @@
 import { cx, esc, IDEA_KINDS } from "../cx.js";
 import { matches, labelOf } from "../shortcuts.js";
 import { mountMiniEditor, textToDoc, docIsEmpty, ideaDoc, plainText } from "./idea-editor.js";
+import { attachTagInput } from "./tagInput.js";
+import * as IT from "../../src/ideaTags.js";
 
 /**
  * @param host      element to fill
@@ -17,17 +19,17 @@ import { mountMiniEditor, textToDoc, docIsEmpty, ideaDoc, plainText } from "./id
  * @param onClose   ({ saved, label }) => void
  */
 export function mountCapture(host, { getCurrent, prefill = null, source = null, onClose = () => {} }) {
-  host.innerHTML = `<div class="cx-cap"><div class="cx-cap-head"><span class="cx-cap-title">💡 Quick idea</span><span class="cx-cap-targets"></span><span class="cx-spacer"></span><button type="button" class="cx-link" data-edit title="Change an idea you already saved (Alt+E)">✎ Edit existing…</button></div><div class="cx-cap-kinds"></div><div class="cx-cap-group"><span class="cx-dim">Group</span><input class="cx-input" maxlength="60" placeholder="# optional, e.g. encounter" list="cx-cap-groups"><datalist id="cx-cap-groups"></datalist><span class="cx-cap-gchips"></span></div><div class="cx-cap-ed"></div><div class="cx-cap-foot"><span class="cx-cap-hint"></span><button type="button" class="cx-btn cx-btn-primary" data-save>Save</button></div></div>`;
+  host.innerHTML = `<div class="cx-cap"><div class="cx-cap-head"><span class="cx-cap-title">💡 Quick idea</span><span class="cx-cap-targets"></span><span class="cx-spacer"></span><button type="button" class="cx-link" data-edit title="Change an idea you already saved (Alt+E)">✎ Edit existing…</button></div><div class="cx-cap-kinds"></div><div class="cx-cap-group"><span class="cx-dim">Tags</span><span class="cx-tagfield"><input class="cx-input" maxlength="200" placeholder="# optional, e.g. encounter, lore"></span><span class="cx-cap-gchips"></span></div><div class="cx-cap-ed"></div><div class="cx-cap-foot"><span class="cx-cap-hint"></span><button type="button" class="cx-btn cx-btn-primary" data-save>Save</button></div></div>`;
   const targets = host.querySelector(".cx-cap-targets"), hint = host.querySelector(".cx-cap-hint"), edHost = host.querySelector(".cx-cap-ed");
   const kindsEl = host.querySelector(".cx-cap-kinds"); let target = "inbox", kind = "idea", current = null, closed = false, note = "", editing = null;
   const gin = host.querySelector(".cx-cap-group input"), gchips = host.querySelector(".cx-cap-gchips"), titleEl = host.querySelector(".cx-cap-title"), editBtn = host.querySelector("[data-edit]");
   const draw = () => {
     titleEl.innerHTML = editing ? `<span class="cx-cap-editing">✎ Editing an idea</span>` : "💡 Quick idea"; editBtn.textContent = editing ? "✕ Stop editing" : "✎ Edit existing…";
-    const groups = cx.ideaGroups(); host.querySelector("datalist").innerHTML = groups.map((g) => `<option value="${esc(g)}">`).join("");
-    gchips.innerHTML = groups.slice(0, 5).map((g) => `<button type="button" class="cx-chip${gin.value.trim().toLowerCase() === g.toLowerCase() ? " is-on" : ""}" data-g="${esc(g)}">#${esc(g)}</button>`).join("");
-    gchips.querySelectorAll("[data-g]").forEach((b) => (b.onmousedown = (e) => { e.preventDefault(); gin.value = gin.value.trim().toLowerCase() === b.dataset.g.toLowerCase() ? "" : b.dataset.g; draw(); m.focus(); }));
+    const groups = cx.ideaGroups(); const on = new Set(IT.split(gin.value).map((t) => t.toLowerCase()));
+    gchips.innerHTML = groups.slice(0, 5).map((g) => `<button type="button" class="cx-chip cx-grp-chip${on.has(g.toLowerCase()) ? " is-on" : ""}" data-g="${esc(g)}" data-c="${cx.ideaTagColor(g)}">#${esc(g)}</button>`).join("");
+    gchips.querySelectorAll("[data-g]").forEach((b) => (b.onmousedown = (e) => { e.preventDefault(); const cur = IT.split(gin.value); const k = cur.findIndex((t) => t.toLowerCase() === b.dataset.g.toLowerCase()); if (k >= 0) cur.splice(k, 1); else cur.push(b.dataset.g); gin.value = cur.join(", "); draw(); m.focus(); }));
     targets.style.display = editing ? "none" : "";
-    targets.innerHTML = `<button type="button" class="cx-chip${target === "inbox" ? " is-on" : ""}" data-t="inbox">Inbox</button><button type="button" class="cx-chip${target === "page" ? " is-on" : ""}${current ? "" : " is-off"}" data-t="page" title="${current ? "" : "No page is open"}">This page${current ? ": " + esc((current.title || "Untitled").slice(0, 28)) : ""}</button>`;
+    targets.innerHTML = `<button type="button" class="cx-chip${target === "inbox" ? " is-on" : ""}" data-t="inbox">Inbox</button><button type="button" class="cx-chip${target === "page" ? " is-on" : ""}${current ? "" : " is-off"}" data-t="page" title="${current ? "" : "No page is open"}">${current && current.isType ? "This type" : "This page"}${current ? ": " + esc((current.title || "Untitled").slice(0, 28)) : ""}</button>`;
     targets.querySelectorAll("[data-t]").forEach((b) => (b.onmousedown = (e) => { e.preventDefault(); set(b.dataset.t); m.focus(); }));
     kindsEl.innerHTML = Object.entries(IDEA_KINDS).map(([k, v]) => `<button type="button" class="cx-chip${kind === k ? " is-on" : ""}" data-k="${k}" title="${esc(v.label)}">${v.icon} ${esc(v.short)}</button>`).join("");
     kindsEl.querySelectorAll("[data-k]").forEach((b) => (b.onmousedown = (e) => { e.preventDefault(); kind = b.dataset.k; draw(); m.focus(); }));
@@ -45,7 +47,7 @@ export function mountCapture(host, { getCurrent, prefill = null, source = null, 
     catch (e) { m.editor.setEditable(true); note = "Could not save: " + e.message; draw(); }
   };
   // a slash / @ menu being open owns Esc and Enter
-  const menuOpen = () => [...document.querySelectorAll(".cx-menu")].some((n) => n.isConnected && n.style.display !== "none" && !n.hidden && n.offsetParent !== null);
+  const menuOpen = () => [...document.querySelectorAll(".cx-menu")].some((n) => n.isConnected && n.style.display !== "none" && !n.hidden && n.getClientRects().length > 0);
   const m = mountMiniEditor(edHost, {
     doc: prefill ? (typeof prefill === "string" ? textToDoc(prefill) : prefill) : null, placeholder: "Type your idea…  (/ for blocks, @ to link a page)",
     onKey: (e) => {
@@ -59,7 +61,7 @@ export function mountCapture(host, { getCurrent, prefill = null, source = null, 
   });
   // ---- pick an open idea and change it here instead of adding a new one
   const stopEditing = () => { editing = null; m.editor.commands.setContent(textToDoc("")); kind = "idea"; gin.value = ""; draw(); m.focus(); };
-  const startEditing = (idea) => { editing = idea; kind = idea.kind || "idea"; gin.value = idea.group || ""; m.editor.commands.setContent(ideaDoc(idea)); draw(); setTimeout(() => m.focus(), 0); };
+  const startEditing = (idea) => { editing = idea; kind = idea.kind || "idea"; gin.value = IT.line(IT.tagsOf(idea)); m.editor.commands.setContent(ideaDoc(idea)); draw(); setTimeout(() => m.focus(), 0); };
   const pickIdea = async () => {
     if (editing) return stopEditing(); if (host.querySelector(".cx-cap-pick")) return;
     await cx.refreshIdeas(); const cap = host.querySelector(".cx-cap"); const box = document.createElement("div"); box.className = "cx-cap-pick";
@@ -79,7 +81,7 @@ export function mountCapture(host, { getCurrent, prefill = null, source = null, 
     drawList(); inp.focus();
   };
   editBtn.onmousedown = (e) => { e.preventDefault(); pickIdea(); };
-  gin.oninput = () => draw(); gin.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } else if (e.key === "Enter") { e.preventDefault(); m.focus(); } else if (e.key === "Escape") { e.preventDefault(); finish(false); } };
+  attachTagInput(gin); gin.oninput = () => draw(); gin.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); } else if (e.key === "Enter") { e.preventDefault(); m.focus(); } else if (e.key === "Escape") { e.preventDefault(); finish(false); } };
   host.querySelector("[data-save]").onclick = save;
   draw(); load(); cx.refreshIdeas().then(draw); setTimeout(() => m.focus(), 0);
   return { tap, focus: () => m.focus(), get target() { return target; }, close: () => finish(false) };

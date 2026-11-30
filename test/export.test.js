@@ -47,6 +47,11 @@ t("options: no sub-places, no cards, all types", () => {
   assert.ok(X.planExport(src, "heart", { types: ["*"] }).items.some((i) => i.id === "rex"));
   assert.deepStrictEqual(X.planExport(src, "heart", { residents: false }).items.map((i) => i.id), ["heart", "docks"]);
 });
+t("toggle checkbox and heading-looking items are written out", () => {
+  const d = { type: "doc", content: [{ type: "toggle", attrs: { open: true, level: 0, check: true }, content: [P("Mining comp"), P("body")] }, { type: "bulletList", content: [{ type: "listItem", attrs: { level: 2 }, content: [P("Big bullet")] }] }, { type: "taskList", content: [{ type: "taskItem", attrs: { checked: false, level: 1 }, content: [P("Big to-do")] }] }] };
+  const md = X.renderDoc(d, {}, "md"); assert.ok(md.includes("**☑ Mining comp**"), md); assert.ok(md.includes("- ## Big bullet"), md); assert.ok(md.includes("- [ ] # Big to-do"), md);
+  const tx = X.renderDoc(d, {}, "text"); assert.ok(tx.includes("☑ Mining comp") && tx.includes("• Big bullet") && !tx.includes("#"), tx);
+});
 t("a page that is not a place exports alone; unknown id throws", () => { assert.deepStrictEqual(X.planExport(src, "mara", {}).items.map((i) => i.id), ["mara"]); assert.throws(() => X.planExport(src, "zzz", {})); });
 t("kinds", () => { assert.deepStrictEqual(["district", "npc", "monster", "item", "faction", "x"].map(X.kindOf), ["location", "npc", "creature", "item", "faction", "note"]); });
 

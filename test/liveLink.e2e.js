@@ -51,7 +51,7 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   const en = await page.evaluate(() => window.cx.lore.entries[0]); const j = JSON.stringify(en.doc);
   check("the lore keeps bold and the list", en.link && /"bold"/.test(j) && /bulletList/.test(j) && /Wiegenlieder/.test(en.text), j);
   check("the image after the marked lines is not part of it (not selected)", !/"image"/.test(j), j);
-  await page.evaluate(() => window.codexApp.openPage("lore")); await page.waitForSelector(".cx-lore-card"); await page.waitForTimeout(900);
+  await page.evaluate(() => window.codexApp.openPage("lore")); await page.waitForSelector(".cx-lore-page"); await page.click("[data-foldall]"); await page.waitForSelector(".cx-lore-card"); await page.waitForTimeout(900);
   const card = await page.$eval('.cx-lore-card:not(.is-section)', (c) => ({ bold: !!c.querySelector("strong, b"), li: c.querySelectorAll("li").length, live: !!c.querySelector(".cx-lore-live") }));
   check("the Lore page shows the formatted text, marked as live", card.bold && card.li === 2 && card.live, JSON.stringify(card));
   const sectionImg = await page.$$eval(".cx-lore-card.is-section .cx-lore-ed", (h) => h.map((x) => !!x.querySelector("img, .cx-image, [data-type=image]")).join()); check("a whole Culture section shows its image", /true/.test(sectionImg), sectionImg);

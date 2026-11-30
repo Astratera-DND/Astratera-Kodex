@@ -105,7 +105,7 @@ export function mountTodoCapture(host, { getCurrent, startKey = null, onClose = 
   function tap() { if (!current) { flash("No page is open in Kodex"); return; } linkPage = !linkPage; draw(); m.focus(); }
   const updatePrio = () => { const p = m && m.doc ? bang(m.doc()).prio : 0; prioEl.textContent = p ? "▲".repeat(p) : ""; prioEl.title = p ? "Priority raised by " + p : ""; prioEl.hidden = !p; };
 
-  const menuOpen = () => [...document.querySelectorAll(".cx-menu")].some((n) => n.isConnected && n.style.display !== "none" && !n.hidden && n.offsetParent !== null);
+  const menuOpen = () => [...document.querySelectorAll(".cx-menu")].some((n) => n.isConnected && n.style.display !== "none" && !n.hidden && n.getClientRects().length > 0);
   const inList = (ed) => { const { $from } = ed.state.selection; for (let dd = $from.depth; dd > 0; dd--) if (["listItem", "taskItem", "codeBlock"].includes($from.node(dd).type.name)) return true; return false; };
   const m = mountMiniEditor(edHost, {
     placeholder: "To-do…  (! raises, @ links a page, / for blocks)", onUpdate: () => updatePrio(),

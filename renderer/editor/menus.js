@@ -7,14 +7,15 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { cx, api, askText, askMulti, esc, fold, TYPES, COLOR_NAMES, isPlace, CHILD_TYPE } from "../cx.js";
 import { pickPage } from "../views/picker.js";
 import { setBlockType, applyColor } from "./behaviour.js";
-import { pickBlockOfThisPage } from "./blockLinks.js";
+import { pickBlockOfThisPage, linkBlockHere, ownerOf } from "./blockLinks.js";
 import { pickRole, insertSection, addStatBlock, addDcCheck, headingsToSections, convertHeadingsInEditor } from "../views/sections.js";
 import { pickStatPreset } from "../views/statblock.js";
 import { pasteStatDialog } from "./statPaste.js";
 import { pickDcCheck } from "../views/dcCheck.js";
+import { insertFormula } from "../views/formulaDialog.js";
 import { createBattle, createCollection } from "../views/encounterNew.js";
 import { roleOfTitle } from "../../src/editor/roles.js";
-import { pickSynced, inSynced } from "../views/synced.js";
+import { pickSynced, inSynced, askSyncedName } from "../views/synced.js";
 import * as SB from "../../src/statblock.js";
 import { openNamePicker, pageFolk } from "../views/names.js";
 import { newEventForPage, pickEvent, sortTimelineBlocks } from "../views/timeline.js";
@@ -109,6 +110,13 @@ export const SLASH_ITEMS = [
   { title: "Toggle list", keywords: "toggle collapse fold details", icon: ico("▸"), hint: "Ctrl+Shift+7", run: (ed) => setBlockType(ed, "toggle") },
   { title: "Quote", keywords: "quote blockquote dialog speech", icon: ico("❝"), run: (ed) => setBlockType(ed, "quote") },
   { title: "Code block", keywords: "code snippet", icon: ico("</>"), hint: "Ctrl+Shift+8", run: (ed) => setBlockType(ed, "code") },
+  { title: "New page…", keywords: "new page subpage sub child create add link mention", icon: ico("＋"), hint: "creates a sub page and links it", run: async (ed) => {
+      const title = await askText("New page", "Name of the new page"); if (!title || !title.trim()) return;
+      const parentId = ownerOf(ed) || null;
+      const pg = { id: crypto.randomUUID(), title: title.trim().slice(0, 200), kind: "page", parentId, type: "page", tags: [], props: [], relations: [], icon: null, cover: null, order: Date.now() };
+      cx.upsertMeta(await api.createPage(pg)); if (parentId && cx.expandInSidebar) cx.expandInSidebar(parentId);
+      if (!ed.isDestroyed) ed.chain().focus().insertContent([{ type: "pageMention", attrs: { id: pg.id, label: pg.title } }, { type: "text", text: " " }]).run();
+    } },
   { title: "Section from the heading above…", keywords: "section heading convert turn make role geschichte", icon: ico("§"), notInSynced: true, run: async (ed) => {
       const $f = ed.state.selection.$from; let pos = -1, node = null;
       if ($f.depth >= 1) { const top = $f.node(1); if (top.type.name === "heading") { pos = $f.before(1); node = top; } }
@@ -127,14 +135,15 @@ export const SLASH_ITEMS = [
   { title: "Audio", keywords: "audio sound music mp3 player", icon: ico("♪"), run: async (ed) => { const f = await pickFile("audio/*"); if (f) await insertAudioFile(ed, f); } },
   { title: "Embed (YouTube, Vimeo, Spotify…)", keywords: "embed youtube video vimeo spotify link music", icon: ico("▶"), run: async (ed) => { const url = await askText("Embed URL", "https://www.youtube.com/watch?v=…"); if (url) insertBlock(ed, { type: "embed", attrs: { url, provider: providerOf(url) } }); } },
   { title: "Bookmark", keywords: "bookmark link card web", icon: ico("🔖"), run: async (ed) => { const url = await askText("Link URL", "https://…"); if (url) insertBlock(ed, { type: "bookmark", attrs: { url, title: url, description: "", image: null } }); } },
-  { title: "Synced block (new)", keywords: "synced shared block sync reuse same everywhere", icon: ico("🔗"), notInSynced: true, run: async (ed) => { const b = await api.syncedNew(); cx.syncedCache.set(b.id, b); insertBlock(ed, { type: "sharedBlock", attrs: { id: b.id } }); } },
-  { title: "Synced block (existing)…", keywords: "synced shared block insert reuse existing copy", icon: ico("🔗"), notInSynced: true, run: async (ed) => { const id = await pickSynced(); if (id === null) return; let sid = id; if (id === "") { const b = await api.syncedNew(); cx.syncedCache.set(b.id, b); sid = b.id; } insertBlock(ed, { type: "sharedBlock", attrs: { id: sid } }); } },
+  { title: "Synced block (new)", keywords: "synced shared block sync reuse same everywhere", icon: ico("🔗"), notInSynced: true, run: async (ed) => { const name = await askSyncedName(); if (name === null) { ed.commands.focus(); return; } const b = await api.syncedNew(undefined, name); cx.syncedCache.set(b.id, b); insertBlock(ed, { type: "sharedBlock", attrs: { id: b.id } }); } },
+  { title: "Synced block (existing)…", keywords: "synced shared block insert reuse existing copy", icon: ico("🔗"), notInSynced: true, run: async (ed) => { const id = await pickSynced(); if (id === null) return; let sid = id; if (id === "") { const name = await askSyncedName(); if (name === null) { ed.commands.focus(); return; } const b = await api.syncedNew(undefined, name); cx.syncedCache.set(b.id, b); sid = b.id; } insertBlock(ed, { type: "sharedBlock", attrs: { id: sid } }); } },
   { title: "Stat block (Stats section)", keywords: "stat block statblock creature monster npc hp ac cr villager 2024 stats section", icon: ico("⚔"), notInSynced: true, run: (ed) => { const r = addStatBlock(ed, { type: (ownerPage(ed) || {}).type || "page" }); if (r === "exists") cx.toast("This page already has a Stats section – use “Another stat block” for a second form"); } },
   { title: "Stat block preset (2024 creatures)…", keywords: "stat block statblock preset template creature monster goblin wolf guard bandit ogre troll robot drone mech 2024", icon: ico("⚔"), notInSynced: true, run: async (ed) => { const d = await pickStatPreset(); if (!d) return ed.commands.focus(); const pg = ownerPage(ed); if (pg && pg.title) d.name = pg.title; const r = addStatBlock(ed, { data: d, type: (pg || {}).type || "page" }); if (r === "exists") cx.toast("This page already has a Stats section – use “Another stat block” for a second form"); } },
   { title: "Another stat block (second form)", keywords: "stat block statblock extra second form enraged variant", icon: ico("⚔"), notInSynced: true, run: (ed) => addStatBlock(ed, { extra: true }) },
   { title: "Paste a stat block (D&D Beyond, book)…", keywords: "stat block statblock text paste dndbeyond d&d beyond import book pdf convert", icon: ico("⚔"), notInSynced: true, run: (ed) => pasteStatDialog(ed, askMulti) },
-  { title: "DC check (DC Checks section)…", keywords: "dc check dc-check probe proben skill check perception athletics stealth insight scale pass fail difficulty class", icon: ico("🎯"), notInSynced: true, run: async (ed) => { const id = await pickDcCheck({ title: "Add a DC check to this page" }); if (!id) return ed.commands.focus(); const r = addDcCheck(ed, id, { type: (ownerPage(ed) || {}).type || "page" }); cx.toast(r === "created" ? "DC Checks section made" : "Added to the DC Checks section"); } },
-  { title: "DC check here (in the text)…", keywords: "dc check inline chip button text probe", icon: ico("🎯"), run: async (ed) => { const id = await pickDcCheck({ title: "Insert a DC check" }); if (!id) return ed.commands.focus(); ed.chain().focus().insertContent([{ type: "dcCheck", attrs: { id } }, { type: "text", text: " " }]).run(); } },
+  { title: "DC check (DC Checks section)…", keywords: "dc check dc-check probe proben skill check perception athletics stealth insight scale pass fail difficulty class", icon: ico("d20"), notInSynced: true, run: async (ed) => { const id = await pickDcCheck({ title: "Add a DC check to this page" }); if (!id) return ed.commands.focus(); const r = addDcCheck(ed, id, { type: (ownerPage(ed) || {}).type || "page" }); cx.toast(r === "created" ? "DC Checks section made" : "Added to the DC Checks section"); } },
+  { title: "DC check here (in the text)…", keywords: "dc check inline chip button text probe", icon: ico("d20"), run: async (ed) => { const id = await pickDcCheck({ title: "Insert a DC check" }); if (!id) return ed.commands.focus(); ed.chain().focus().insertContent([{ type: "dcCheck", attrs: { id } }, { type: "text", text: " " }]).run(); } },
+  { title: "Formula (calculates live)…", keywords: "formula formel calculate calculation rechnen berechnen number variable preset max clamp round calculator rf etappen drift", icon: "🧮", run: (ed) => insertFormula(ed) },
   { title: "Stat block from page properties", keywords: "stat block statblock properties import notion ac hp cr convert", icon: ico("⚔"), notInSynced: true, run: (ed) => { const d = SB.fromProps(curPage()); if (!d) return cx.toast("This page has no AC / HP / CR properties"); addStatBlock(ed, { data: d, extra: true }); } },
   { title: "NPC name…", keywords: "npc name names random pick folk race generator", icon: ico("🏷"), run: async (ed) => { const pg = curPage(); const r = await openNamePicker({ pageId: pg && pg.id, folk: pageFolk(pg), allowTitle: !!pg }); if (!r) return ed.commands.focus(); if (r.asTitle) { const t = document.querySelector(".cx-title"); if (t) { t.textContent = r.name; t.dispatchEvent(new Event("input", { bubbles: true })); } ed.commands.focus(); } else ed.chain().focus().insertContent(r.name).run(); } },
   { title: "Page card (show a page here)…", keywords: "page card embed npc module show inside reference summary", icon: ico("🗂"), notInSynced: true, run: async (ed) => {
@@ -205,6 +214,7 @@ export const Suggest = Extension.create({
         else hits = [...cx.pages.values()].filter((p) => p.kind !== "database").sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 8);
         if (my !== seq) return;
         items = hits.map((h) => ({ title: h.title || "Untitled", badge: (TYPES[h.type] || TYPES.page).label, icon: pageIco(cx.pages.get(h.id) || h), page: h }));
+        const tl = editor.options && editor.options.cxTodoLink; if (tl && (!q || fold("link to-do todo").includes(fold(q)))) items.unshift({ title: "Link a to-do…", badge: "To-do", icon: ico("☑"), run: () => tl() }); // in a to-do row: show another to-do right here
       }
       if (my !== seq) return;
       if (!items.length) return close();
@@ -259,7 +269,7 @@ export const SelectionToolbar = Extension.create({
   name: "cxToolbar",
   addProseMirrorPlugins() {
     const editor = this.editor; const el = document.createElement("div"); el.className = "cx-toolbar"; el.style.display = "none";
-    const btns = [["bold", "<b>B</b>", "Bold (Ctrl+B)"], ["italic", "<i>i</i>", "Italic (Ctrl+I)"], ["underline", "<u>U</u>", "Underline (Ctrl+U)"], ["strike", "<s>S</s>", "Strikethrough (Ctrl+Shift+S)"], ["code", "<code>&lt;&gt;</code>", "Code / important note (Ctrl+E)"], ["link", "🔗", "Link"], ["clear", "T<sub>×</sub>", "Remove formatting (bold, colour, links … back to plain text)"], ["color", "<span class='cx-sw cx-sw-text' data-c='red'>A</span>", "Colour (Ctrl+H)"]];
+    const btns = [["bold", "<b>B</b>", "Bold (Ctrl+B)"], ["italic", "<i>i</i>", "Italic (Ctrl+I)"], ["underline", "<u>U</u>", "Underline (Ctrl+U)"], ["strike", "<s>S</s>", "Strikethrough (Ctrl+Shift+S)"], ["code", "<code>&lt;&gt;</code>", "Code / important note (Ctrl+E)"], ["link", "🔗", "Link"], ["blocklink", "⚓", "Link to a block of this page (Alt+L) – the line you are in is preselected, the link is copied: paste it anywhere"], ["clear", "T<sub>×</sub>", "Remove formatting (bold, colour, links … back to plain text)"], ["color", "<span class='cx-sw cx-sw-text' data-c='red'>A</span>", "Colour (Ctrl+H)"]];
     // block types for the selected lines (the same as the Ctrl+Shift shortcuts): several lines selected + Toggle = the first line is the title, the rest goes inside
     const blocks = [["toggle", "▸", "Toggle list – the first selected line is the title, the lines below it go inside (Ctrl+Shift+7)", "toggle"], ["bullet", "•", "Bulleted list (Ctrl+Shift+5)", "bulletList"], ["numbered", "1.", "Numbered list (Ctrl+Shift+6)", "orderedList"], ["todo", "☑", "To-do list (Ctrl+Shift+4)", "taskList"], ["quote", "❝", "Quote", "blockquote"], ["h2", "H", "Heading", "heading"], ["text", "¶", "Plain text (Ctrl+Shift+0)", ""]];
     const ACTIVE = Object.fromEntries(blocks.map((b) => [b[0], b[3]]));
@@ -271,6 +281,7 @@ export const SelectionToolbar = Extension.create({
       if (n === "bold") ch.toggleBold().run(); else if (n === "italic") ch.toggleItalic().run(); else if (n === "underline") ch.toggleUnderline().run();
       else if (n === "strike") ch.toggleStrike().run(); else if (n === "code") ch.toggleCode().run();
       else if (n === "color") openColorMenu(editor);
+      else if (n === "blocklink") linkBlockHere(editor);
       else if (n === "clear") ch.unsetAllMarks().run();
       else if (n === "link") { const prev = editor.getAttributes("link").href || ""; const url = await askText("Link", "https://…", prev); if (url === null) return; if (url === "") editor.chain().focus().unsetLink().run(); else editor.chain().focus().extendMarkRange("link").setLink({ href: url }).run(); }
     });

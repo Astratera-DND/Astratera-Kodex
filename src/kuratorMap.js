@@ -49,7 +49,7 @@ function targetsOf(entity) {
   }
   // toggle lists: a toggle without a role is a dialogue topic on an NPC and a section (beat) on a location – `t_<title>`, titled, found again on the way back
   // a Dialog section with a speaker (`dialog`, `assignee`) is always a dialogue topic – also on a location: the lines are said there by that NPC
-  for (const t of entity.toggles || []) { const key = (kind === "location" && !t.dialog ? "beat:" : "topic:") + t.key; if (nonEmpty(t.markdown)) out[key] = { markdown: t.markdown, hash: sha1(t.markdown), title: t.title, toggle: true, ...(t.dialog ? { dialog: true, assignee: t.assignee || null } : {}) }; }
+  for (const t of entity.toggles || []) { const key = (kind === "location" && !t.dialog ? "beat:" : "topic:") + t.key; if (nonEmpty(t.markdown)) out[key] = { markdown: t.markdown, hash: sha1(t.markdown), title: t.title, toggle: true, ...(t.dialog ? { dialog: true, assignee: t.assignee || null, ...(t.placedIn ? { placedIn: t.placedIn } : {}) } : {}) }; }
   // embedded items: not entities – an NPC's dialogue topic / a location's section `i_<name>`, titled with the item's name
   for (const t of entity.embeddedItems || []) { const key = (kind === "location" ? "beat:" : "topic:") + t.key; if (nonEmpty(t.markdown)) out[key] = { markdown: t.markdown, hash: sha1(t.markdown), title: t.title, item: true, itemId: t.itemId, plain: !!t.plain }; }
   // loose spoken lines ("…") on an NPC page are dialog too – appended to the dialogue topic unless the Dialog section already has them

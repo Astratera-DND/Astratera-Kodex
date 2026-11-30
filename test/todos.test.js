@@ -72,6 +72,13 @@ ok("paste: indentation = level, ~~struck~~ = done, 'Name:' = header, '?' = decis
 const doc = { type: "doc", content: [{ type: "taskList", content: [{ type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph", content: [{ type: "text", text: "Karte malen" }] }] }, { type: "taskItem", attrs: { checked: true }, content: [{ type: "paragraph", content: [{ type: "text", text: "Musik" }] }] }] }] };
 const pt = T.pageTasks(doc); assert.deepStrictEqual(pt.map((x) => [x.text, x.checked]), [["Karte malen", false], ["Musik", true]]);
 assert(T.setPageTask(doc, pt[0].key, true)); assert.strictEqual(doc.content[0].content[0].attrs.checked, true); assert(!T.setPageTask(doc, "0:zzz", false));
+{
+  const P = (t) => ({ type: "paragraph", content: [{ type: "text", text: t }] });
+  const d2 = { type: "doc", content: [{ type: "toggle", attrs: { open: true, level: 2, check: false }, content: [P("Mining comp"), P("body")] }, { type: "toggle", attrs: { open: true, level: 0, check: null }, content: [P("plain")] }, { type: "taskList", content: [{ type: "taskItem", attrs: { checked: true, level: 1 }, content: [P("Big one")] }] }] };
+  const t2 = T.pageTasks(d2); assert.deepStrictEqual(t2.map((x) => [x.text, x.checked]), [["Mining comp", false], ["Big one", true]], "a toggle with a box counts, a toggle without does not");
+  assert(T.setPageTask(d2, t2[0].key, true)); assert.strictEqual(d2.content[0].attrs.check, true); assert.strictEqual(d2.content[0].attrs.level, 2, "level stays");
+  assert(/^☑ Mining comp/.test(T.docToText(d2).split("\n")[0]), "plain text shows the box");
+}
 ok("checkboxes in pages: listed and toggled by key (a changed text does not match)");
 
 // store: file round-trip, ops, page tasks

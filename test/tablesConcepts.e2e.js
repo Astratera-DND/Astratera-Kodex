@@ -1,0 +1,50 @@
+/** Tables: "+" at the edges (column / row), ⋯ menu and right-click menu (insert / delete / header / merge); Concepts viewer: the "+" and drag handle next to a line come back. */
+const path = require("path"), os = require("os"), fs = require("fs");
+let chromium; try { ({ chromium } = require("playwright")); } catch (e) { console.log("playwright not installed – skipping"); process.exit(0); }
+const { createServer } = require("../src/server");
+let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   " : "  FAIL ") + name + (ok ? "" : "  -> " + extra)); if (!ok) failed++; };
+const P = (t) => ({ type: "paragraph", content: [{ type: "text", text: t }] });
+(async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codex-tbl-")); const srv = createServer({ workspaceDir: dir, rendererDir: path.join(__dirname, "..", "renderer"), token: "t" }); const port = await srv.listen(0);
+  const b = await chromium.launch(); const page = await (await b.newContext({ viewport: { width: 1400, height: 900 } })).newPage(); const errs = []; page.on("pageerror", (e) => errs.push(e.message));
+  await page.goto(`http://127.0.0.1:${port}/?token=t`); await page.waitForSelector(".cx-home");
+  const cell = (t) => ({ type: "tableCell", content: [P(t)] }), hcell = (t) => ({ type: "tableHeader", content: [P(t)] });
+  const tableDoc = { type: "table", content: [{ type: "tableRow", content: [hcell("A"), hcell("B")] }, { type: "tableRow", content: [cell("1"), cell("2")] }] };
+  const id = await page.evaluate(async (doc) => { const pg = { id: crypto.randomUUID(), kind: "page", title: "Tables", type: "page", parentId: null, tags: [], props: [], relations: [], doc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "before" }] }, doc, { type: "paragraph", content: [{ type: "text", text: "after" }] }] } }; await window.cxApi.createPage(pg); await window.cx.reloadPages(); window.codexApp.openPage(pg.id); return pg.id; }, tableDoc);
+  await page.waitForFunction((i) => window.codexApp.view && window.codexApp.view.id === i && window.codexApp.view.editor, id); await page.waitForSelector(".cx-prose table"); await page.waitForTimeout(400);
+  const dims = () => page.$eval(".cx-prose table", (t) => ({ rows: t.rows.length, cols: t.rows[0].cells.length, hdr: [...t.rows[0].cells].every((c) => c.tagName === "TH") }));
+  let d = await dims(); check("a table with 2 × 2 cells", d.rows === 2 && d.cols === 2, JSON.stringify(d));
+  // hover: the "+" buttons show
+  const tb = await (await page.$(".cx-prose table")).boundingBox(); await page.mouse.move(tb.x + 20, tb.y + 20); await page.waitForTimeout(200);
+  const vis = await page.$$eval(".cx-tbl-add", (n) => n.map((x) => getComputedStyle(x).display !== "none")); check("hovering the table shows the + for column / row and the ⋯", vis.length === 3 && vis.every(Boolean), JSON.stringify(vis));
+  await page.click(".cx-tbl-col"); await page.waitForTimeout(250); d = await dims(); check("+ at the right edge adds a column", d.cols === 3 && d.rows === 2, JSON.stringify(d));
+  const tb2 = await (await page.$(".cx-prose table")).boundingBox(); await page.mouse.move(tb2.x + 20, tb2.y + 20); await page.waitForTimeout(200); await page.click(".cx-tbl-row"); await page.waitForTimeout(250); d = await dims(); check("+ at the bottom adds a row", d.rows === 3 && d.cols === 3, JSON.stringify(d));
+  // right-click in a cell: the menu
+  const c1 = await (await page.$(".cx-prose table tr:nth-child(2) td")).boundingBox(); await page.mouse.click(c1.x + 10, c1.y + 10, { button: "right" }); await page.waitForTimeout(300); await page.waitForSelector(".cx-at-menu");
+  const labels = await page.$$eval(".cx-at-menu .cx-menu-item", (n) => n.map((x) => x.textContent.trim())); check("right-click menu: insert / delete / header / table", ["Insert row above", "Insert row below", "Insert column left", "Insert column right", "Delete row", "Delete column", "Delete table", "Toggle header row"].every((l) => labels.some((x) => x.startsWith(l))), JSON.stringify(labels));
+  await page.click('.cx-at-menu .cx-menu-item:has-text("Insert row above")'); await page.waitForTimeout(250); d = await dims(); check("Insert row above", d.rows === 4, JSON.stringify(d));
+  const c2 = await (await page.$(".cx-prose table tr:nth-child(3) td")).boundingBox(); await page.mouse.click(c2.x + 10, c2.y + 10, { button: "right" }); await page.waitForSelector(".cx-at-menu"); await page.click('.cx-at-menu .cx-menu-item:has-text("Delete row")'); await page.waitForTimeout(250); d = await dims(); check("Delete row", d.rows === 3, JSON.stringify(d));
+  const c3 = await (await page.$(".cx-prose table tr:nth-child(2) td:nth-child(2)")).boundingBox(); await page.mouse.click(c3.x + 10, c3.y + 10, { button: "right" }); await page.waitForSelector(".cx-at-menu"); await page.click('.cx-at-menu .cx-menu-item:has-text("Delete column")'); await page.waitForTimeout(250); d = await dims(); check("Delete column", d.cols === 2, JSON.stringify(d));
+  const c4 = await (await page.$(".cx-prose table tr:nth-child(2) td")).boundingBox(); await page.mouse.click(c4.x + 10, c4.y + 10, { button: "right" }); await page.waitForSelector(".cx-at-menu"); await page.click('.cx-at-menu .cx-menu-item:has-text("Toggle header row")'); await page.waitForTimeout(250); d = await dims(); check("Toggle header row", !d.hdr, JSON.stringify(d));
+  // the ⋯ button opens the same menu
+  const tb3 = await (await page.$(".cx-prose table")).boundingBox(); await page.mouse.move(tb3.x + 20, tb3.y + 20); await page.waitForTimeout(200); await page.click(".cx-tbl-menu"); await page.waitForSelector(".cx-at-menu"); check("the ⋯ button opens the table menu", (await page.$$(".cx-at-menu .cx-menu-item")).length >= 6, ""); await page.keyboard.press("Escape");
+  const c5 = await (await page.$(".cx-prose table tr:nth-child(2) td")).boundingBox(); await page.mouse.click(c5.x + 10, c5.y + 10, { button: "right" }); await page.waitForSelector(".cx-at-menu"); await page.click('.cx-at-menu .cx-menu-item:has-text("Delete table")'); await page.waitForTimeout(250); check("Delete table", (await page.$$(".cx-prose table")).length === 0, "");
+  // saved?
+  await page.waitForTimeout(1200); const saved = await page.evaluate(async (i) => JSON.stringify((await (await fetch("/api/page/" + i)).json()).doc), id); check("the page keeps the paragraphs around", /before/.test(saved) && /after/.test(saved), saved.slice(0, 120));
+  // right-click with TEXT selected inside a cell: the Resolve menu also offers the table entries
+  { const idt = await page.evaluate(async () => { const P = (t) => ({ type: "paragraph", content: [{ type: "text", text: t }] }); const pg = { id: crypto.randomUUID(), kind: "page", title: "Tables2", type: "page", parentId: null, tags: [], props: [], relations: [], doc: { type: "doc", content: [{ type: "table", content: [{ type: "tableRow", content: [{ type: "tableCell", content: [P("Alpha Beta")] }, { type: "tableCell", content: [P("x")] }] }, { type: "tableRow", content: [{ type: "tableCell", content: [P("y")] }, { type: "tableCell", content: [P("z")] }] }] }] } }; await window.cxApi.createPage(pg); await window.cx.reloadPages(); window.codexApp.openPage(pg.id); return pg.id; });
+    await page.waitForFunction((i) => window.codexApp.view && window.codexApp.view.id === i && window.codexApp.view.editor, idt); await page.waitForSelector(".cx-prose table"); await page.waitForTimeout(500);
+    await page.evaluate(() => { const e = window.codexApp.view.editor; let a = -1; e.state.doc.descendants((n, pos) => { if (n.isText && n.text === "Alpha Beta") a = pos; }); e.chain().focus().setTextSelection({ from: a, to: a + 5 }).run(); });
+    const cb = await (await page.$(".cx-prose table td")).boundingBox(); await page.mouse.click(cb.x + 10, cb.y + 10, { button: "right" }); await page.waitForSelector(".cx-at-menu");
+    const lab = await page.$$eval(".cx-at-menu .cx-menu-item", (n) => n.map((x) => x.textContent.trim())); check("text selected in a cell: the menu has the table entries too", lab.some((l) => l.startsWith("Insert row below")) && lab.some((l) => l.startsWith("Delete column")), JSON.stringify(lab));
+    await page.click('.cx-at-menu .cx-menu-item:has-text("Insert row below")'); await page.waitForTimeout(250); check("…and they work", (await page.$$eval(".cx-prose table tr", (r) => r.length)) === 3, ""); }
+  // ---- Concepts: the handle next to a line
+  const cid = await page.evaluate(async () => { const pg = { id: crypto.randomUUID(), kind: "page", title: "Resonance", type: "concept", parentId: null, tags: [], props: [], relations: [], doc: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "First line of the concept" }] }, { type: "paragraph", content: [{ type: "text", text: "Second line" }] }] } }; await window.cxApi.createPage(pg); await window.cx.reloadPages(); window.codexApp.openPage("concepts"); return pg.id; }); void cid;
+  await page.waitForSelector(".cx-cv-item .ProseMirror"); await page.click("[data-edit]"); await page.waitForSelector(".cx-cv-item .ProseMirror[contenteditable=true]"); await page.waitForTimeout(300);
+  const pb = await (await page.$(".cx-cv-item .ProseMirror p")).boundingBox(); await page.mouse.move(pb.x + 30, pb.y + pb.height / 2); await page.waitForTimeout(300);
+  const h = await page.evaluate(() => { const e = document.querySelector(".cx-handle"); return e ? { d: getComputedStyle(e).display, plus: !!e.querySelector(".cx-h-plus"), grip: !!e.querySelector(".cx-h-grip") } : null; });
+  check("Concepts: the + and the drag grip show next to a line", h && h.d !== "none" && h.plus && h.grip, JSON.stringify(h));
+  await page.click(".cx-handle .cx-h-plus"); await page.waitForTimeout(300); const n = await page.$$eval(".cx-cv-item .ProseMirror p", (p) => p.length); check("…and + adds a block", n >= 3, n);
+  check("no page errors", errs.length === 0, errs.join("; "));
+  await b.close(); await srv.close(); console.log(failed ? "\n" + failed + " failed" : "all passed"); process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

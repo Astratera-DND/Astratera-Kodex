@@ -1,7 +1,8 @@
 /**
  * Markdown (the small subset Kurator and the export use) -> ProseMirror document blocks.
  * Paragraphs (blank line), soft line breaks, headings, bullet / numbered lists (nesting by tab or 2+ spaces), block quotes, rules,
- * **bold**, *italic* / _italic_, ~~strike~~, `code`, [text](url), and [Name](kodex:<page id>) = a page mention.
+ * **bold**, *italic* / _italic_, ~~strike~~, `code`, [text](url), [Name](kodex:<page id>) = a page mention, and a paragraph that is only
+ * `[Dialog: Name](kodex-dialog:<key>)` = a `dialogMarker` block (not a schema node: the import swaps it for the page's own Dialog section or drops it).
  * Everything else is plain text. The inverse of `renderDoc(…, "md")` for these blocks. CommonJS like the other shared modules.
  */
 const text = (t, marks) => ({ type: "text", text: t, ...(marks && marks.length ? { marks: marks.map((m) => (typeof m === "string" ? { type: m } : m)) } : {}) });
@@ -56,7 +57,9 @@ function mdToBlocks(md) {
       let k = 0; while (k < items.length) { const r = build(k, items[k].depth); blocks.push(r.list); k = r.next; }
       continue;
     }
-    const p = []; while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|>|```|\s*([-*_])\2{2,}\s*$)/.test(lines[i]) && !itemRe.test(lines[i])) p.push(lines[i++].replace(/\s{2,}$/, "")); if (!p.length) { p.push(lines[i++]); } blocks.push(para(p));
+    const p = []; while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|>|```|\s*([-*_])\2{2,}\s*$)/.test(lines[i]) && !itemRe.test(lines[i])) p.push(lines[i++].replace(/\s{2,}$/, "")); if (!p.length) { p.push(lines[i++]); }
+    const dm = p.length === 1 && /^\[Dialog(?::[^\]]*)?\]\(kodex-dialog:([\w-]+)\)\s*$/.exec(p[0]); // where a Dialog section sits (export marker): resolved against the page by the import
+    blocks.push(dm ? { type: "dialogMarker", attrs: { key: dm[1] } } : para(p));
   }
   return blocks;
 }

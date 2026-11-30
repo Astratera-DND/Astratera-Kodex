@@ -75,7 +75,7 @@ export function mountTodoPin({ before = null } = {}) {
     onKey: (e) => {
       if (e.isComposing) return false;
       if (matches(e, "pinnedNote")) { e.preventDefault(); fold(); return true; }
-      const menuOpen = [...document.querySelectorAll(".cx-menu")].some((n) => n.isConnected && n.style.display !== "none" && !n.hidden && n.offsetParent !== null); if (menuOpen) return false;
+      const menuOpen = [...document.querySelectorAll(".cx-menu")].some((n) => n.isConnected && n.style.display !== "none" && !n.hidden && n.getClientRects().length > 0); if (menuOpen) return false;
       const { $from } = m.editor.state.selection; let inList = false; for (let d = $from.depth; d > 0; d--) if (["listItem", "taskItem", "codeBlock"].includes($from.node(d).type.name)) inList = true;
       if (e.key === "Enter" && !e.shiftKey && !inList) { e.preventDefault(); add(); return true; }
       if (e.key === "Enter" && e.shiftKey && !inList) { e.preventDefault(); m.editor.commands.splitBlock(); return true; }
@@ -102,7 +102,7 @@ export function mountTodoPin({ before = null } = {}) {
     };
     const ed = mountMiniEditor(host, { doc: itemDoc(it), placeholder: "Item…", onKey: (e) => {
       if (e.isComposing) return false;
-      const menuOpen = [...document.querySelectorAll(".cx-menu")].some((n) => n.isConnected && n.style.display !== "none" && !n.hidden && n.offsetParent !== null); if (menuOpen) return false;
+      const menuOpen = [...document.querySelectorAll(".cx-menu")].some((n) => n.isConnected && n.style.display !== "none" && !n.hidden && n.getClientRects().length > 0); if (menuOpen) return false;
       const { $from } = ed.editor.state.selection; let inList = false; for (let d = $from.depth; d > 0; d--) if (["listItem", "taskItem", "codeBlock"].includes($from.node(d).type.name)) inList = true;
       if (e.key === "Enter" && !e.shiftKey && !inList) { e.preventDefault(); finish(true); return true; }
       if (e.key === "Enter" && e.shiftKey && !inList) { e.preventDefault(); ed.editor.commands.splitBlock(); return true; }
@@ -113,7 +113,7 @@ export function mountTodoPin({ before = null } = {}) {
     host.addEventListener("focusout", () => setTimeout(() => { if (!done && !ed.editor.isDestroyed && !host.contains(document.activeElement) && !document.querySelector(".cx-menu[style*='block'], .cx-modal-wrap")) finish(true); }, 150));
   }
   listEl.addEventListener("click", (e) => {
-    const lk = e.target.closest(".cx-td-link"); if (lk) { e.preventDefault(); if (cx.pages.has(lk.dataset.page)) { fold(); cx.openPage(lk.dataset.page, { newTab: e.ctrlKey || e.metaKey }); } return; }
+    const lk = e.target.closest(".cx-td-link"); if (lk) { e.preventDefault(); if (cx.target(lk.dataset.page)) { fold(); cx.openPage(lk.dataset.page, { newTab: e.ctrlKey || e.metaKey }); } return; }
     if (e.target.closest("summary, a.cx-td-ext")) return;
     const a = e.target.closest("[data-act]"); if (!a) return; const row = a.closest(".cx-pin-row"); const it = row ? cx.todos.items.find((x) => x.id === row.dataset.id) : null; const act = a.dataset.act;
     if (act === "showdone") { showDone = !showDone; return drawList(); }

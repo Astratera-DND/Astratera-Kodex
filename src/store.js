@@ -19,6 +19,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const IT = require("./ideaTags");
 const { docText } = require("./docText");
 const DC = require("./dcCheck");
 const { refsOf, expandSynced, inlineSynced } = require("./synced");
@@ -86,6 +87,8 @@ function toMeta(p) {
     placed: !!p.placed, // true once the user has put a place into the Atlas (even at top level)
     props: [...(p.props || []).map((x) => ({ n: x.name, t: x.type, v: fmtProp(x.value).slice(0, 160) })).filter((x) => x.v !== ""), ...encounterProps(p)],
     placeParent: p.placeParent || null, // location hierarchy (Universe > System > Planet ...), independent of the page tree
+    ...(p.splitFrom ? { splitFrom: p.splitFrom } : {}), // "<source page>#<toggle number>" of a concept made by the Concepts splitter
+    ...(p.conceptCat ? { conceptCat: p.conceptCat } : {}), // category of a concept page (see src/concepts.js)
     ...(p.typeGroup ? { typeGroup: p.typeGroup } : {}), // an automatic sidebar group for pages created from a type
     ...(p.map ? { map: p.map } : {}), // where the place is on the canvas of its parent (Atlas map): { x, y, s, shape }
     ...(p.routes && p.routes.length ? { routes: p.routes } : {}), // roads from this place to others on the same canvas (Atlas map)
@@ -100,7 +103,7 @@ function toMeta(p) {
 }
 
 // bump when toMeta() gains fields: 1 = v0.1, 2 = placeParent/places, 3 = placed + props, 4 = synced block references, 5 = stat block summary, 6 = battle / collection / encounter summaries, 7 = route of a collection, 8 = Atlas map position / space, 9 = typeGroup
-const INDEX_VERSION = 12; // 12 = kuratorId
+const INDEX_VERSION = 13; // 13 = conceptCat, 12 = kuratorId
 
 class Workspace {
   constructor(dir) {
@@ -171,7 +174,10 @@ class Workspace {
     return out;
   }
 
-  ideas() { if (!this._ideas) { const l = readJson(this.p("ideas.json"), []); this._ideas = Array.isArray(l) ? l : []; } return this._ideas; }
+  ideas() {
+    if (!this._ideas) { const l = readJson(this.p("ideas.json"), []); this._ideas = Array.isArray(l) ? l : []; let fixed = false; for (const i of this._ideas) if (i && IT.normalize(i)) fixed = true; if (fixed) this._saveIdeas(); } // old ideas: one "group" text -> a list of tags
+    return this._ideas;
+  }
   _saveIdeas() { writeAtomic(this.p("ideas.json"), JSON.stringify(this._ideas, null, 1)); }
   /** Normalise what a client sent: { doc } or { text } -> { doc, text } or null when there is nothing in it. */
   _ideaContent({ doc, text }) {
@@ -188,18 +194,25 @@ class Workspace {
     const quote = String(src.quote || "").replace(/\s+/g, " ").trim().slice(0, 160);
     return quote ? { pageId: String(src.pageId), quote } : { pageId: String(src.pageId) };
   }
-  /** Groups: free labels ("encounter", "Session 12 prep"). Case-insensitive; an existing spelling wins, so "Encounter" and "encounter" are one group. */
-  _group(g) { return String(g == null ? "" : g).replace(/\s+/g, " ").trim().slice(0, 60); }
-  _canonGroup(g) { g = this._group(g); if (!g) return ""; const hit = this.ideas().find((i) => i.group && i.group.toLowerCase() === g.toLowerCase()); return hit ? hit.group : g; }
-  /** Rename a group (or merge it into another); to "" removes the group from its ideas. Returns how many ideas changed. */
+  /** Tags ("groups") of an idea: free labels ("encounter", "Session 12 prep"), several per idea. Case-insensitive; an existing spelling wins, so "Encounter" and "encounter" are one tag. See src/ideaTags.js. */
+  _canonGroups(input) {
+    const known = new Map(); for (const i of this.ideas()) for (const t of IT.tagsOf(i)) if (!known.has(t.toLowerCase())) known.set(t.toLowerCase(), t);
+    return IT.split(input).map((t) => known.get(t.toLowerCase()) || t);
+  }
+  _setTags(idea, tags) { idea.groups = tags; idea.group = IT.line(tags); }
+  /** Rename a tag (or merge it into another); to "" removes the tag from its ideas. Returns how many ideas changed. */
   renameIdeaGroup(from, to) {
-    const f = this._group(from).toLowerCase(); if (!f) return 0; const t = this._canonGroup(to); let n = 0;
-    for (const i of this.ideas()) if ((i.group || "").toLowerCase() === f) { i.group = t; n++; }
+    const f = IT.split(from)[0]; if (!f) return 0; const t = this._canonGroups(to)[0] || ""; let n = 0;
+    for (const i of this.ideas()) {
+      const tags = IT.tagsOf(i); if (!tags.some((x) => x.toLowerCase() === f.toLowerCase())) continue;
+      this._setTags(i, IT.split(tags.map((x) => (x.toLowerCase() === f.toLowerCase() ? t : x)))); n++;
+    }
     if (n) this._saveIdeas(); return n;
   }
-  addIdea({ text, doc, pageId = null, kind = "idea", source = null, group = "" } = {}) {
+  addIdea({ text, doc, pageId = null, kind = "idea", source = null, group = "", groups = undefined } = {}) {
     const c = this._ideaContent({ text, doc }); if (!c) return null; const now = new Date().toISOString();
-    const idea = { id: crypto.randomUUID(), text: c.text, doc: c.doc, pageId: pageId ? String(pageId) : null, kind: IDEA_KINDS.includes(kind) ? kind : "idea", group: this._canonGroup(group), source: this._ideaSource(source), createdAt: now, updatedAt: now, done: false, doneAt: null };
+    const idea = { id: crypto.randomUUID(), text: c.text, doc: c.doc, pageId: pageId ? String(pageId) : null, kind: IDEA_KINDS.includes(kind) ? kind : "idea", groups: [], group: "", source: this._ideaSource(source), createdAt: now, updatedAt: now, done: false, doneAt: null };
+    this._setTags(idea, this._canonGroups(groups !== undefined ? groups : group));
     this.ideas().push(idea); this._saveIdeas(); return idea;
   }
   updateIdea(id, patch = {}) {
@@ -207,7 +220,7 @@ class Workspace {
     if ("doc" in patch || "text" in patch) { const c = this._ideaContent({ text: patch.text, doc: patch.doc }); if (c) { idea.text = c.text; idea.doc = c.doc; idea.updatedAt = new Date().toISOString(); } }
     if ("pageId" in patch) idea.pageId = patch.pageId ? String(patch.pageId) : null;
     if (IDEA_KINDS.includes(patch.kind)) idea.kind = patch.kind;
-    if ("group" in patch) idea.group = this._canonGroup(patch.group);
+    if ("groups" in patch) this._setTags(idea, this._canonGroups(patch.groups)); else if ("group" in patch) this._setTags(idea, this._canonGroups(patch.group));
     if ("done" in patch) { idea.done = !!patch.done; idea.doneAt = idea.done ? new Date().toISOString() : null; }
     this._saveIdeas(); return idea;
   }
@@ -265,6 +278,13 @@ class Workspace {
   pageTasks() {
     const out = []; for (const m of this.listPages()) { if (m.kind === "database") continue; const pg = this.getPage(m.id); if (!pg) continue; const tasks = TODO.pageTasks(pg.doc); if (tasks.length) out.push({ id: m.id, title: m.title || "Untitled", type: m.type, tasks }); }
     return out;
+  }
+  /** Gives every Dialog section of a page that has no key yet its stable key (`kkey`, d_…): the export needs it to find a dialog again. Returns how many were given. Nothing visible changes. */
+  ensureDialogKeys(pageId) {
+    const pg = this.getPage(pageId); if (!pg || !pg.doc) return 0; let n = 0;
+    (function walk(node) { if (!node) return; if (node.type === "toggle" && node.attrs && node.attrs.role === "dialog" && !node.attrs.kkey) { node.attrs = { ...node.attrs, kkey: "d_" + Math.random().toString(36).slice(2, 10) }; n++; } for (const c of node.content || []) walk(c); })(pg.doc);
+    if (n) { pg.updatedAt = new Date().toISOString(); this.savePage(pg); }
+    return n;
   }
   setPageTask(pageId, key, checked) { const pg = this.getPage(pageId); if (!pg || !TODO.setPageTask(pg.doc, key, checked)) return false; pg.updatedAt = new Date().toISOString(); this.savePage(pg); return true; }
 
@@ -331,20 +351,23 @@ class Workspace {
   }
   _eventContent(raw) { const doc = raw.doc && raw.doc.type === "doc" ? raw.doc : null; return { doc, text: doc ? docText(doc).trim().slice(0, 20000) : str0(raw.text).slice(0, 20000) }; }
   addEvent(raw = {}) {
-    const d = this._tl(); const c = this._eventContent(raw); const now = new Date().toISOString();
+    const d = this._tl(); { const tl = d.timelines.find((t) => t.id === raw.timeline); const tr = tl && tl.tracks.find((t) => t.id === raw.track); if (tr && tr.type === "player" && !Array.isArray(raw.kinds)) raw = { ...raw, kinds: ["player"] }; } // a player track: new events are player-related unless said otherwise
+    const c = this._eventContent(raw); const now = new Date().toISOString();
     const ev = TL.normalizeEvent({ ...raw, ...c, id: raw.id && this._validId(raw.id) && !d.events.some((e) => e.id === raw.id) ? raw.id : crypto.randomUUID(), createdAt: raw.createdAt || now, updatedAt: now }, d.timelines);
-    d.events.push(ev); this._fixOrder(ev.timeline); this._saveTl(); return this.timelineData().events.find((e) => e.id === ev.id);
+    this._cleanAfter(ev, d); d.events.push(ev); this._fixOrder(ev.timeline); this._saveTl(); return this.timelineData().events.find((e) => e.id === ev.id);
   }
   updateEvent(id, patch = {}) {
     const d = this._tl(); const old = d.events.find((e) => e.id === id); if (!old) return null;
     const merged = { ...old, ...patch, id }; if ("doc" in patch || "text" in patch) Object.assign(merged, this._eventContent({ ...old, ...patch }));
     const ev = TL.normalizeEvent({ ...merged, createdAt: old.createdAt, updatedAt: new Date().toISOString() }, d.timelines);
-    d.events[d.events.indexOf(old)] = ev; this._fixOrder(ev.timeline); this._saveTl(); return this.timelineData().events.find((e) => e.id === id);
+    this._cleanAfter(ev, d); d.events[d.events.indexOf(old)] = ev; this._fixOrder(ev.timeline); this._saveTl(); return this.timelineData().events.find((e) => e.id === id);
   }
+  /** `after` ("starts when that event ends") must name another event of the same timeline. */
+  _cleanAfter(ev, d) { if (ev.after && (ev.after === ev.id || !d.events.some((e) => e.id === ev.after && e.timeline === ev.timeline))) ev.after = null; if (!ev.after) ev.afterAt = null; }
   /** Deletes an event and returns it (the client offers Undo by adding it back with the same id). */
   deleteEvent(id) {
     const d = this._tl(); const i = d.events.findIndex((e) => e.id === id); if (i < 0) return null;
-    const [ev] = d.events.splice(i, 1); for (const t of d.timelines) if (t.current === id) t.current = null; this._saveTl(); return ev;
+    const [ev] = d.events.splice(i, 1); for (const t of d.timelines) if (t.current === id) { t.current = null; t.currentDay = null; } for (const e of d.events) if (e.after === id) { e.after = null; e.afterAt = null; } this._saveTl(); return ev;
   }
   /** Equal steps only make sense when the values stay apart: renumber an ordinal timeline whose insertions squeezed together. */
   _fixOrder(tlId) {
@@ -358,8 +381,10 @@ class Workspace {
     const d = this._tl(); const old = d.timelines.find((t) => t.id === id); if (!old) return null;
     const next = TL.normalizeTimeline({ ...old, ...patch, id, kind: old.kind }, id);
     if (next.current && !d.events.some((e) => e.id === next.current && e.timeline === id)) next.current = null;
+    if (!next.current || (patch.current !== undefined && patch.current !== old.current && patch.currentDay === undefined)) next.currentDay = null; // a new playhead milestone without a day = the playhead sits at its start
     d.timelines[d.timelines.indexOf(old)] = next;
     for (const e of d.events) if (e.timeline === id && !next.tracks.some((t) => t.id === e.track)) e.track = next.tracks[0].id; // events of a removed track move to the first one
+    for (const e of d.events) if (e.timeline === id && e.sub) { const t = next.tracks.find((x) => x.id === e.track); if (!t || !(t.subs || []).some((x) => x.id === e.sub)) e.sub = null; } // events of a removed subtrack go back to the main row
     this._saveTl(); return next;
   }
   createTimeline({ name, kind = "history", unit } = {}) {

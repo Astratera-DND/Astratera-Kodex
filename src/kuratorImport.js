@@ -128,9 +128,26 @@ function newSection(role, title, blocks) { return { type: "toggle", attrs: { ope
 /** Where a new section goes: after the last existing section, else at the end. */
 function insertSection(doc, node) { const c = doc.content || []; let at = -1; c.forEach((n, i) => { if (isSection(n)) at = i; }); const next = c.slice(); next.splice(at < 0 ? c.length : at + 1, 0, node); return { ...doc, content: next }; }
 
+/**
+ * Dialog markers (`[Dialog: Name](kodex-dialog:d_…)`, read by mdToBlocks as `dialogMarker` blocks) in incoming text. The lines are never in that text: the page's own Dialog section goes
+ * back where its marker sits. `old` = the nodes the new text replaces ("take"); [] = the text is added, so markers are just dropped. A Dialog section of `old` without a marker
+ * in the new text (the marker was deleted, or it never had a key) stays: it is appended at the end – a missing marker never deletes a section.
+ */
+function placeDialogs(blocks, old = []) {
+  const found = new Map(), all = []; (function w(ns) { for (const n of ns || []) { if (TG.isDialog(n)) { all.push(n); if (n.attrs && n.attrs.kkey) found.set(String(n.attrs.kkey), n); } if (n.content) w(n.content); } })(old);
+  const used = new Set();
+  const sub = (bs) => (bs || []).map((b) => {
+    if (b && b.type === "dialogMarker") { const key = String(b.attrs.key); const node = found.get(key); if (node && !used.has(key)) { used.add(key); return JSON.parse(JSON.stringify(node)); } return null; }
+    if (b && b.type === "blockquote" && Array.isArray(b.content)) { const c = sub(b.content); return { ...b, content: c.length ? c : [{ type: "paragraph" }] }; }
+    return b;
+  }).filter(Boolean);
+  const out = sub(blocks); const left = all.filter((n) => !(n.attrs && n.attrs.kkey && used.has(String(n.attrs.kkey))));
+  return left.length ? [...out, ...left.map((n) => JSON.parse(JSON.stringify(n)))] : out;
+}
 /** mode: "take" (replace the section's text), "both" (append under a rule), "note" (new Notes section titled “From Kurator: …”). Returns a new doc. */
 function applyText(doc, role, md, mode, label) {
-  const blocks = mdToBlocks(md); const i = role ? sectionIndex(doc, role) : -1;
+  let blocks = mdToBlocks(md); const i = role ? sectionIndex(doc, role) : -1;
+  blocks = placeDialogs(blocks, mode === "take" && i >= 0 ? doc.content[i].content.slice(1) : []);
   if (mode === "note" || !role) return insertSection(doc, newSection("notes", "From Kurator: " + label, blocks));
   if (i < 0) return insertSection(doc, newSection(role, null, blocks));
   const sec = doc.content[i]; const head = sec.content[0];
@@ -140,9 +157,10 @@ function applyText(doc, role, md, mode, label) {
 /** A toggle-list topic (`t_<title>`): replace ("take") or extend ("both") the body of that toggle – found by its key, wherever it is on the page. A missing toggle -> a note. */
 function applyToggle(doc, kind, key, md, mode, label, title) {
   const hit = TG.toggleTopics(doc, kind).find((t) => t.key === key);
-  if (!hit && /^k_/.test(key) && mode !== "note") return addKToggle(doc, kind, key, title || label, mdToBlocks(md)); // made in Kurator: a real topic (NPC: in the Dialog section) / section (location) with its key
+  if (!hit && /^k_/.test(key) && mode !== "note") return addKToggle(doc, kind, key, title || label, placeDialogs(mdToBlocks(md))); // made in Kurator: a real topic (NPC: in the Dialog section) / section (location) with its key
   if (!hit || mode === "note") return applyText(doc, null, md, "note", label);
-  const blocks = mdToBlocks(md); const copy = JSON.parse(JSON.stringify(doc)); let parent = copy; for (const i of hit.path.slice(0, -1)) parent = parent.content[i]; const idx = hit.path[hit.path.length - 1]; const node = parent.content[idx];
+  const copy = JSON.parse(JSON.stringify(doc)); let parent = copy; for (const i of hit.path.slice(0, -1)) parent = parent.content[i]; const idx = hit.path[hit.path.length - 1]; const node = parent.content[idx];
+  const blocks = placeDialogs(mdToBlocks(md), mode === "take" ? node.content.slice(1) : []);
   node.content = mode === "both" ? [...node.content, { type: "horizontalRule" }, ...blocks] : [node.content[0], ...(blocks.length ? blocks : [P("")])]; return copy;
 }
 /** A topic / section that was made in Kurator: a plain toggle titled with its name, carrying `kkey` so the next send finds it again. NPC: inside the Dialog section (made when missing); otherwise a top-level toggle after the last section. */
@@ -165,7 +183,7 @@ const TEXTY = new Set(["paragraph", "heading", "bulletList", "orderedList", "tas
  */
 function applyBody(doc, md, mode, label, { all = false } = {}) {
   if (mode === "note") return applyText(doc, null, md, "note", label);
-  const blocks = mdToBlocks(md); const content = (doc.content || []).slice(); const isBody = (n) => TEXTY.has(n.type) && !isSection(n) && (all || QT.quoteOf(n) == null);
+  const blocks = placeDialogs(mdToBlocks(md)); const content = (doc.content || []).slice(); const isBody = (n) => TEXTY.has(n.type) && !isSection(n) && (all || QT.quoteOf(n) == null);
   const idx = content.map((n, i) => (isBody(n) ? i : -1)).filter((i) => i >= 0);
   if (mode === "both") { const at = idx.length ? idx[idx.length - 1] + 1 : 0; content.splice(at, 0, ...(idx.length ? [{ type: "horizontalRule" }] : []), ...blocks); return { ...doc, content }; }
   const first = idx.length ? idx[0] : 0; const next = content.filter((n, i) => !idx.includes(i)); next.splice(first, 0, ...blocks);
@@ -243,7 +261,7 @@ function applyImport(env, pkg, decisions = {}, { now = new Date(), newId } = {})
       const role = KM.roleOfKey(r.key); let md = r.kurator;
       if (r.key.startsWith("note:") || r.base.startsWith("note:")) md = splitTitle(md).body;
       let title = r.title || null; if (/^note:/.test(r.base)) title = splitTitle(r.kurator).title || r.title || null;
-      if (act === "take" && role && sectionIndex(doc, role) < 0 && title) { doc = insertSection(doc, newSection(role, title, mdToBlocks(md))); applied.push(r.key); continue; }
+      if (act === "take" && role && sectionIndex(doc, role) < 0 && title) { doc = insertSection(doc, newSection(role, title, placeDialogs(mdToBlocks(md)))); applied.push(r.key); continue; }
       doc = applyText(doc, role, md, act, (typeof r.kurator === "string" && splitTitle(r.kurator).title) || r.title || r.label); applied.push(r.key);
     }
     if (en.kind === "npc") page = applyProfileFields(env, page, e, rows, applied, created);
@@ -258,4 +276,4 @@ function applyImport(env, pkg, decisions = {}, { now = new Date(), newId } = {})
 }
 function planFor(env, e, pageId) { const one = { format: FORMAT, context: {}, entities: [{ ...e, kodexId: pageId }] }; return planImport(env.src, one).entities[0]; }
 
-module.exports = { titleOf, addKToggle, FORMAT, readPackage, planChecks, findCheck, planImport, applyImport, pageTargets, findPage, classify, splitTitle, applyText, applyStatblock };
+module.exports = { titleOf, addKToggle, FORMAT, readPackage, planChecks, findCheck, planImport, applyImport, pageTargets, findPage, classify, splitTitle, applyText, applyToggle, applyBody, placeDialogs, applyStatblock };

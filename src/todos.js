@@ -90,6 +90,7 @@ function docToText(doc) {
     if (!n) return;
     if (["paragraph", "heading", "codeBlock"].includes(n.type)) { out.push(prefix + inlineText(n)); return; }
     if (n.type === "listItem" || n.type === "taskItem") { let first = true; for (const c of n.content || []) { block(c, first ? prefix + (n.type === "taskItem" ? (n.attrs && n.attrs.checked ? "☑ " : "☐ ") : "• ") : prefix + "  "); first = false; } return; }
+    if (n.type === "toggle" && n.attrs && (n.attrs.check === true || n.attrs.check === false)) { let first = true; for (const c of n.content || []) { block(c, first ? prefix + (n.attrs.check ? "☑ " : "☐ ") : prefix + "  "); first = false; } return; }
     if (n.content) { for (const c of n.content) block(c, prefix); return; }
     if (n.type === "hardBreak") return;
     const t = n.attrs && (n.attrs.title || n.attrs.label); if (t) out.push(prefix + t);
@@ -118,10 +119,10 @@ function normDoc(doc) {
 }
 function docMentions(doc) { const out = []; (function w(n) { if (!n) return; if (n.type === "pageMention" && n.attrs && n.attrs.id && !out.includes(n.attrs.id)) out.push(n.attrs.id); for (const c of n.content || []) w(c); })(doc); return out; }
 
-/** Extra places an item is shown in ("linked into" another list / group): [{ list, group|null }], never the Inbox, never its own place. */
+/** Extra places an item is shown in ("linked into" another list / group): [{ list, group|null, order? }], never the Inbox, never its own place. `order` = where among the items of that container (none = after them). */
 function normAlso(raw, home, homeGroup) {
   const out = []; const seen = new Set([home + "|" + (homeGroup || "")]);
-  for (const a of Array.isArray(raw) ? raw : []) { const list = str(a && a.list); if (!list || list === INBOX) continue; const group = a.group ? str(a.group) : null; const k = list + "|" + (group || ""); if (seen.has(k)) continue; seen.add(k); out.push({ list, group }); if (out.length >= 8) break; }
+  for (const a of Array.isArray(raw) ? raw : []) { const list = str(a && a.list); if (!list || list === INBOX) continue; const group = a.group ? str(a.group) : null; const k = list + "|" + (group || ""); if (seen.has(k)) continue; seen.add(k); const order = Number(a.order); out.push(Number.isFinite(order) ? { list, group, order } : { list, group }); if (out.length >= 8) break; }
   return out;
 }
 function normItem(raw, i) {
@@ -254,7 +255,7 @@ function cleanLinks(data) {
   const lists = new Map(data.lists.map((l) => [l.id, l]));
   for (const it of data.items) {
     if (!it.also || !it.also.length) continue;
-    const fixed = normAlso(it.also.filter((a) => lists.has(a.list)).map((a) => ({ list: a.list, group: a.group && lists.get(a.list).groups.some((g) => g.id === a.group) ? a.group : null })), it.list, it.group || null);
+    const fixed = normAlso(it.also.filter((a) => lists.has(a.list)).map((a) => ({ list: a.list, group: a.group && lists.get(a.list).groups.some((g) => g.id === a.group) ? a.group : null, ...(Number.isFinite(a.order) ? { order: a.order } : {}) })), it.list, it.group || null);
     if (fixed.length) it.also = fixed; else delete it.also;
   }
   return data;
@@ -267,7 +268,7 @@ function nextOrder(items, list, group) { let m = 0; for (const x of items) if (x
 const orderBetween = (a, b) => (a == null && b == null ? 0 : a == null ? b - 1 : b == null ? a + 1 : (a + b) / 2);
 
 // ---------------------------------------------------------------- links in item text
-const LINK_RE = /⟦([\w-]+)⟧/g;
+const LINK_RE = /⟦([\w:-]+)⟧/g;
 const linkIds = (text) => { const out = []; for (const m of str(text).matchAll(LINK_RE)) if (!out.includes(m[1])) out.push(m[1]); return out; };
 /** Text as typed: page tokens become @Title (titleOf(id) -> string | null). */
 const toTyped = (text, titleOf) => str(text).replace(LINK_RE, (m, id) => "@" + (titleOf(id) || "page"));
@@ -315,6 +316,29 @@ const itemsAt = (data, listId, groupId) => data.items.filter((i) => i.list === l
 const linkedAt = (data, listId, groupId) => data.items.filter((i) => i.also && i.also.some((a) => a.list === listId && (a.group || null) === (groupId || null)));
 /** Every item that belongs to a list: at home in it, or linked into it. */
 const itemsIn = (data, listId) => data.items.filter((i) => i.list === listId || (i.also && i.also.some((a) => a.list === listId)));
+/**
+ * What a container (list root or group) shows, in order: its own items and the links into it, mixed by `order`.
+ * A link is a copy of the item with `_ref: { list, group }`, level 0 and the `order` of the link (links without one come after the own items).
+ */
+const itemOrder = (data, id) => { const i = data.items.find((x) => x.id === id); return i ? i.order : 0; };
+function containerRows(data, listId, groupId) {
+  const g = groupId || null; const own = itemsAt(data, listId, g).sort(byOrder); const top = own.length ? own[own.length - 1].order : 0;
+  const links = linkedAt(data, listId, g).map((i) => { const a = i.also.find((x) => x.list === listId && (x.group || null) === g); return { ...i, level: 0, order: a && Number.isFinite(a.order) ? a.order : null, _ref: { list: listId, group: g } }; });
+  const loose = links.filter((l) => l.order == null).sort((x, y) => (itemOrder(data, x.id) - itemOrder(data, y.id)) || 0); // links without a place keep the order of the items themselves
+  loose.forEach((l, k) => { l.order = top + 1 + k; });
+  return [...own, ...links].sort(byOrder);
+}
+/** The `order` that puts something right after the row `afterId` (or at the end when null) of a container. */
+function orderAfter(data, listId, groupId, afterId) {
+  const rows = containerRows(data, listId, groupId); const i = afterId ? rows.findIndex((r) => r.id === afterId) : rows.length - 1;
+  if (i < 0 || !rows.length) return rows.length ? rows[rows.length - 1].order + 1 : 0;
+  return orderBetween(rows[i].order, rows[i + 1] ? rows[i + 1].order : null);
+}
+/** The `order` that puts something right before the row `beforeId` of a container. */
+function orderBefore(data, listId, groupId, beforeId) {
+  const rows = containerRows(data, listId, groupId); const i = rows.findIndex((r) => r.id === beforeId); if (i < 0) return orderAfter(data, listId, groupId, null);
+  return orderBetween(i > 0 ? rows[i - 1].order : null, rows[i].order);
+}
 const isLinkedHere = (it, listId, groupId) => !(it.list === listId && (it.group || null) === (groupId || null));
 /** Rank for a flat list (By kind): ★ first, then higher priority, then the manual order. */
 const byRank = (a, b) => (b.now ? 1 : 0) - (a.now ? 1 : 0) || (b.prio || 0) - (a.prio || 0) || a.order - b.order;
@@ -453,17 +477,17 @@ const hash = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 
 /** The to-do checkboxes of a page document: [{ key, text, checked }] (key = position + a hash of the text, so a moved or edited box is not toggled by mistake). */
 function pageTasks(doc) {
   const out = []; let n = 0;
-  (function walk(node) { if (!node) return; if (node.type === "taskItem") { const first = (node.content || []).find((c) => c.type === "paragraph"); const text = first ? textOfNode(first).replace(/\s+/g, " ").trim() : ""; out.push({ key: n + ":" + hash(text), text, checked: !!(node.attrs && node.attrs.checked) }); n++; } for (const c of node.content || []) walk(c); })(doc);
+  (function walk(node) { if (!node) return; if (node.type === "taskItem" || (node.type === "toggle" && node.attrs && (node.attrs.check === true || node.attrs.check === false))) { const first = (node.content || []).find((c) => c.type === "paragraph"); const text = first ? textOfNode(first).replace(/\s+/g, " ").trim() : ""; out.push({ key: n + ":" + hash(text), text, checked: node.type === "toggle" ? node.attrs.check === true : !!(node.attrs && node.attrs.checked) }); n++; } for (const c of node.content || []) walk(c); })(doc);
   return out;
 }
 /** Sets one checkbox of a page document (mutates). false when the key does not match (the page changed since). */
 function setPageTask(doc, key, checked) {
   let n = 0, ok = false;
-  (function walk(node) { if (!node || ok) return; if (node.type === "taskItem") { const first = (node.content || []).find((c) => c.type === "paragraph"); const text = first ? textOfNode(first).replace(/\s+/g, " ").trim() : ""; if (n + ":" + hash(text) === key) { node.attrs = { ...(node.attrs || {}), checked: !!checked }; ok = true; return; } n++; } for (const c of node.content || []) walk(c); })(doc);
+  (function walk(node) { if (!node || ok) return; if (node.type === "taskItem" || (node.type === "toggle" && node.attrs && (node.attrs.check === true || node.attrs.check === false))) { const first = (node.content || []).find((c) => c.type === "paragraph"); const text = first ? textOfNode(first).replace(/\s+/g, " ").trim() : ""; if (n + ":" + hash(text) === key) { node.attrs = node.type === "toggle" ? { ...node.attrs, check: !!checked } : { ...(node.attrs || {}), checked: !!checked }; ok = true; return; } n++; } for (const c of node.content || []) walk(c); })(doc);
   return ok;
 }
 
 module.exports = {
   groupColor,  moveGroup,  destinations, rankDestinations, splitBang,  PRIO_MAX, byRank, arrange,  docToText, isPlainDoc, normDoc, docMentions, INBOX, COLORS, TYPES, EFFORT, EFFORT_LABEL, newId, isDate, todayStr, ymd, daysBetween, addDays, fmtDate, inDays, weekday, MONTHS, WEEKDAYS, defaultKinds, defaultTemplates, normalize, applyOps, cloneTree, freshTree, treeFlat, treeFind, treeHeight, treeTop, treeMove, treeInsert, treeRemove, treeSet, MAX_DEPTH, descendants, nextOrder, orderBetween,
-  linkIds, toTyped, fromTyped, parsePaste, listById, sessionById, kindById, isTask, itemsOfList, byOrder, itemsAt, linkedAt, itemsIn, isLinkedHere, cleanLinks, dueOf, stats, upcomingSessions, nextSession, nextDate, needsReview, onDay, itemsLinking, kindOf, colorOf,
+  linkIds, toTyped, fromTyped, parsePaste, listById, sessionById, kindById, isTask, itemsOfList, byOrder, itemsAt, linkedAt, itemsIn, isLinkedHere, containerRows, orderAfter, orderBefore, cleanLinks, dueOf, stats, upcomingSessions, nextSession, nextDate, needsReview, onDay, itemsLinking, kindOf, colorOf,
   listFromTemplate, templateFromList, pageTasks, setPageTask };

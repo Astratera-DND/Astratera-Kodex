@@ -1,4 +1,5 @@
 /** Bundles the renderer (TipTap + app code) into renderer/dist/bundle.js, and the small capture window into renderer/dist/capture.js */
+try { require("./make-icons").makeIconsIfNewer(); } catch (e) { /* icons are optional */ }
 const esbuild = require("esbuild");
 const path = require("path");
 const fs = require("fs");

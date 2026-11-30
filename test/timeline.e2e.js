@@ -16,11 +16,12 @@ const SHOTS = process.env.CODEX_SHOTS || null;
   const F = await mk({ title: "Kessel Guild", type: "faction" }), K = await mk({ title: "Kessel Station", type: "location" });
   await page.evaluate(() => window.cx.reloadPages());
   const events = async () => (await j("GET", "/api/timelines")).events;
+  const pickIn = async (title, kind, mode) => { await page.click(`.cx-ev [data-${kind}="list"]`); await page.waitForSelector(".cx-pkdlg"); await page.fill(".cx-pkdlg input", title); const row = page.locator(".cx-pkev", { hasText: title }).first(); if (mode) await row.locator(`[data-m="${mode}"]`).click(); else await row.click(); await page.waitForFunction((k) => (k === "pk" ? document.querySelector('.cx-ev select[name="pos"]').value === "link" : document.querySelector(".cx-ev-until-t").textContent.trim() !== "—"), kind); await page.waitForTimeout(100); };
   const addEvent = async (title, { when, until, pos, current, timeline } = {}) => {
     await page.click('[data-a="add"]'); await page.waitForSelector(".cx-ev"); await page.fill('.cx-ev [name="title"]', title);
     if (timeline) { await page.selectOption('.cx-ev [name="timeline"]', timeline); await page.waitForTimeout(100); }
     if (when !== undefined) await page.fill('.cx-ev [name="when"]', when); if (until !== undefined) await page.fill('.cx-ev [name="until"]', until);
-    if (pos) await page.selectOption('.cx-ev [name="pos"]', { label: pos }); if (current) await page.check('.cx-ev [name="current"]');
+    if (pos) await pickIn(pos.replace(/^After: /, ""), "pk", "end"); if (current) await page.check('.cx-ev [name="current"]');
     await page.click('.cx-ev button[type="submit"]'); await page.waitForSelector(".cx-ev", { state: "detached" }); await page.waitForTimeout(150);
   };
   // --- open the Timeline page from the sidebar
@@ -39,7 +40,7 @@ const SHOTS = process.env.CODEX_SHOTS || null;
   check("the current milestone is marked and named in the header", (await page.textContent(".cx-tlv-sub")).includes("Meet the Guild") && (await page.$$(".cx-tl-ev.is-current")).length === 1 && (await page.$$(".cx-tl-now")).length === 1);
   check("earlier milestones are dimmed, later ones are not", (await page.$$(".cx-tl-ev.is-past")).length === 1 && (await page.$$(".cx-tl-ev.is-ahead")).length === 1);
   // --- a range between milestones
-  await page.click('[data-a="add"]'); await page.waitForSelector(".cx-ev"); await page.fill('.cx-ev [name="title"]', "Under the Guild's thumb"); await page.selectOption('.cx-ev [name="pos"]', { label: "After: Arrival at Kessel" }); await page.selectOption('.cx-ev [name="until"]', { label: "The heist goes wrong" }); await page.click('.cx-ev button[type="submit"]'); await page.waitForTimeout(300);
+  await page.click('[data-a="add"]'); await page.waitForSelector(".cx-ev"); await page.fill('.cx-ev [name="title"]', "Under the Guild's thumb"); await pickIn("Arrival at Kessel", "pk", "end"); await pickIn("The heist goes wrong", "pu"); await page.click('.cx-ev button[type="submit"]'); await page.waitForTimeout(300);
   check("a range is drawn as a bar", (await page.$$(".cx-tl-ev.is-range")).length === 1);
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "timeline-campaign.png") });
   // --- edit through click, change the title, keep the position

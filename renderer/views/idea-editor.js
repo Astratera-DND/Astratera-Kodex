@@ -15,9 +15,9 @@ export const plainText = (doc) => docText(doc).replace(/\n{3,}/g, "\n\n").trim()
 export const docIsEmpty = (doc) => !plainText(doc) && !/"type":"(image|audio|embed|bookmark|pageLink|databaseView|sharedBlock)"/.test(JSON.stringify(doc || {}));
 
 /** Mount a compact rich-text editor. onKey(e) -> true swallows the key. Returns { editor, destroy, focus, doc, clear }. */
-export function mountMiniEditor(host, { doc = null, placeholder = "Type '/' for commands", editable = true, onUpdate = null, onKey = null, autofocus = false, nested = false, ownerId = null, chain = null } = {}) {
+export function mountMiniEditor(host, { doc = null, placeholder = "Type '/' for commands", editable = true, onUpdate = null, onKey = null, autofocus = false, nested = false, ownerId = null, chain = null, todoLink = null, blockTools = false } = {}) {
   host.classList.add("cx-mini");
-  const editor = createEditor({ element: host, doc: doc || textToDoc(""), editable, placeholder, compact: true, nested, ownerId, chain, onUpdate: (ed) => onUpdate && onUpdate(ed.getJSON(), ed), onKeyDown: onKey });
+  const editor = createEditor({ element: host, doc: doc || textToDoc(""), editable, placeholder, compact: true, blockTools, nested, ownerId, chain, todoLink, onUpdate: (ed) => onUpdate && onUpdate(ed.getJSON(), ed), onKeyDown: onKey });
   if (autofocus) setTimeout(() => { if (!editor.isDestroyed) editor.commands.focus("end"); }, 0);
   return {
     editor,

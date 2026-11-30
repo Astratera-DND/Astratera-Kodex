@@ -29,6 +29,26 @@ if not exist "node_modules\path-browserify" (
   call npm install
 )
 
+rem The package can be installed while its program file is missing (an interrupted download, or antivirus software removed it).
+rem npm then thinks everything is fine, so fetch the program file directly.
+if not exist "node_modules\electron\dist\electron.exe" (
+  echo The Electron program file is missing - downloading it now...
+  if exist "node_modules\electron\install.js" (
+    call node node_modules\electron\install.js
+  ) else (
+    call npm install electron
+  )
+)
+if not exist "node_modules\electron\dist\electron.exe" (
+  echo.
+  echo Electron could not be set up.
+  echo  - Check your internet connection and run this file again.
+  echo  - If it keeps happening, delete the folder "node_modules" next to this file and run it again.
+  echo  - Antivirus software sometimes removes electron.exe: allow this folder, then run it again.
+  pause
+  exit /b 1
+)
+
 call node scripts\build.js
 if errorlevel 1 (
   echo.

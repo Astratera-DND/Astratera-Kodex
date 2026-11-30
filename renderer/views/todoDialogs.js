@@ -1,5 +1,5 @@
 /** Dialogs of the to-do feature: new list (from a template), templates & work kinds, due-date menu, calendar with session dates, "have you done that?". */
-import { cx, esc, askText, confirmBox } from "../cx.js";
+import { cx, esc, fold, askText, confirmBox } from "../cx.js";
 import * as TD from "../../src/todos.js";
 import { popMenu } from "./menu.js";
 import { pickIcon } from "./iconPicker.js";
@@ -297,6 +297,33 @@ export function pickPlace({ title = "Which place?", skip = [] } = {}) {
     };
     inp.addEventListener("input", () => { at = 0; draw(); });
     inp.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") { e.preventDefault(); at = Math.min(hits.length - 1, at + 1); draw(); } else if (e.key === "ArrowUp") { e.preventDefault(); at = Math.max(0, at - 1); draw(); } else if (e.key === "Enter") { e.preventDefault(); if (hits[at]) done(hits[at]); } });
+    draw(); inp.focus();
+  });
+}
+
+/**
+ * Pick one to-do (to link it): a search box and the open to-dos, each with its list › group and its kind. Resolves the item or null.
+ * `skip(item)` hides to-dos that make no sense (the one already here).
+ */
+export function pickTodo({ title = "Link which to-do?", skip = () => false } = {}) {
+  return new Promise((resolve) => {
+    const wrap = modal(`<div class="cx-modal-title"></div><input class="cx-input" placeholder="Search to-dos, lists, kinds…" spellcheck="false"><div class="cx-tdm-places cx-tdm-todos"></div>`);
+    wrap.querySelector(".cx-modal-title").textContent = title; const inp = wrap.querySelector("input"), box = wrap.querySelector(".cx-tdm-places"); let hits = [], at = 0;
+    const done = (v) => { wrap.remove(); resolve(v); }; closeOnEsc(wrap, done);
+    const plain = (it) => String(TD.toTyped(it.text, (id) => { const m = cx.target(id); return m ? m.title || "Untitled" : null; })).replace(/\s+/g, " ").trim();
+    const place = (it) => { const l = TD.listById(cx.todos, it.list); if (!l) return "Inbox"; const g = it.group ? l.groups.find((x) => x.id === it.group) : null; return l.name + (g ? " › " + g.name : ""); };
+    const kindOf = (it) => { const k = TD.kindById(cx.todos, TD.kindOf(cx.todos, it)); return k ? k.icon + " " + k.name : ""; };
+    const rows = () => cx.todos.items.filter((it) => TD.isTask(it) && !it.done && !skip(it)).map((it) => ({ it, text: plain(it), place: place(it), kind: kindOf(it) })).filter((r) => r.text);
+    let all = rows();
+    const draw = () => {
+      const words = fold(inp.value).split(/\s+/).filter(Boolean);
+      hits = all.filter((r) => words.every((w) => fold(r.text + " " + r.place + " " + r.kind + " " + (r.it.type === "decision" ? "decision" : "")).includes(w))).sort((x, y) => (words.every((w) => fold(y.text).includes(w)) ? 1 : 0) - (words.every((w) => fold(x.text).includes(w)) ? 1 : 0)).slice(0, 40); at = Math.min(at, Math.max(0, hits.length - 1)); // the to-dos whose own text matches come first
+      box.innerHTML = hits.map((r, i) => `<div class="cx-cap-pick-it cx-tdm-todo${i === at ? " is-on" : ""}" data-i="${i}"><div class="cx-tdm-todo-t">${r.it.type === "decision" ? "? " : ""}${esc(r.text)}</div><div class="cx-dim cx-tdm-todo-m">${esc(r.place)}${r.kind ? " · " + esc(r.kind) : ""}${r.it.type === "decision" ? " · Decision" : ""}</div></div>`).join("") || `<div class="cx-dim cx-tdm-none">No open to-do matches.</div>`;
+      box.querySelectorAll("[data-i]").forEach((n) => (n.onmousedown = (e) => { e.preventDefault(); done(hits[Number(n.dataset.i)].it); }));
+      const a = box.querySelector(".is-on"); if (a) a.scrollIntoView({ block: "nearest" });
+    };
+    inp.addEventListener("input", () => { at = 0; draw(); });
+    inp.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") { e.preventDefault(); at = Math.min(hits.length - 1, at + 1); draw(); } else if (e.key === "ArrowUp") { e.preventDefault(); at = Math.max(0, at - 1); draw(); } else if (e.key === "Enter") { e.preventDefault(); if (hits[at]) done(hits[at].it); } });
     draw(); inp.focus();
   });
 }

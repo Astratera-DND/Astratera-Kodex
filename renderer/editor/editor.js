@@ -6,15 +6,16 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { schemaExtensions } from "../../src/editor/schema.js";
 import { Behaviour } from "./behaviour.js";
 import { BlockTools } from "./blocks.js";
+import { TableTools } from "./tables.js";
 import { Suggest, SelectionToolbar, openColorMenu, insertImageFile, insertAudioFile, insertBlock, providerOf } from "./menus.js";
-import { withToggle, withColumn, withCallout, withMention, withImage, withAudio, withEmbed, withBookmark, withPageLink, withPageCard, withDatabaseView, withSharedBlock, withStatBlock, withDcCheck, withCultureRef, withBattleBlock, withEncounterSet, withTimelineBlock, withTimelineEvent } from "./nodeviews.js";
+import { withToggle, withColumn, withCallout, withMention, withImage, withAudio, withEmbed, withBookmark, withPageLink, withPageCard, withDatabaseView, withSharedBlock, withStatBlock, withDcCheck, withFormula, withCultureRef, withBattleBlock, withEncounterSet, withTimelineBlock, withTimelineEvent } from "./nodeviews.js";
 import { cx, askText } from "../cx.js";
 import { openResolveMenu } from "./resolve.js";
 import { XLinkExt } from "./xlink.js";
 import { tryPasteStatBlock } from "./statPaste.js";
 import { parseBlockUrl, pasteBlockLink } from "./blockLinks.js";
 
-const VIEWS = { toggle: withToggle, column: withColumn, callout: withCallout, pageMention: withMention, image: withImage, audio: withAudio, embed: withEmbed, bookmark: withBookmark, pageLink: withPageLink, pageCard: withPageCard, databaseView: withDatabaseView, sharedBlock: withSharedBlock, statBlock: withStatBlock, dcCheck: withDcCheck, cultureRef: withCultureRef, battleBlock: withBattleBlock, encounterSet: withEncounterSet, timelineBlock: withTimelineBlock, timelineEvent: withTimelineEvent };
+const VIEWS = { toggle: withToggle, column: withColumn, callout: withCallout, pageMention: withMention, image: withImage, audio: withAudio, embed: withEmbed, bookmark: withBookmark, pageLink: withPageLink, pageCard: withPageCard, databaseView: withDatabaseView, sharedBlock: withSharedBlock, statBlock: withStatBlock, dcCheck: withDcCheck, formula: withFormula, cultureRef: withCultureRef, battleBlock: withBattleBlock, encounterSet: withEncounterSet, timelineBlock: withTimelineBlock, timelineEvent: withTimelineEvent };
 
 function extensions() {
   return schemaExtensions().map((ext) => (VIEWS[ext.name] ? VIEWS[ext.name](ext) : ext));
@@ -78,9 +79,10 @@ const Extras = Extension.create({
 });
 
 /** compact = small embedded editor (ideas, synced blocks): own placeholder, optional key hook (return true to swallow). */
-export function createEditor({ element, doc, editable = true, onUpdate, onSearch, placeholder = null, compact = false, blockTools = false, onKeyDown = null, nested = false, ownerId = null, chain = null }) {
+export function createEditor({ element, doc, editable = true, onUpdate, onSearch, placeholder = null, compact = false, blockTools = false, onKeyDown = null, nested = false, ownerId = null, chain = null, todoLink = null }) {
   const editor = new Editor({
     cxNested: nested, // an editor inside a page card: how deep (1 = in a card, 2 = in a card inside a card …); cards only nest up to a limit
+    cxTodoLink: todoLink, // to-do rows: a function that links another to-do here (adds "Link a to-do…" to the @ menu)
     cxOwner: ownerId, // the page this editor edits when it is not the open page (the real page of a card)
     cxChain: chain,   // the pages above it (open page, card, card …) – a card never shows a page that contains it
     element,
@@ -97,6 +99,7 @@ export function createEditor({ element, doc, editable = true, onUpdate, onSearch
       } }),
       Extras,
       XLinkExt,
+      TableTools,
       ...(compact && !blockTools ? [] : [BlockTools]), // small embedded editors have no drag handle unless asked (synced blocks do)
       Suggest,
       SelectionToolbar,
@@ -105,7 +108,7 @@ export function createEditor({ element, doc, editable = true, onUpdate, onSearch
     editorProps: {
       handleKeyDown: onKeyDown ? (view, e) => onKeyDown(e, view) : undefined,
       // right-click on a selection: resolve it (link names / make timeline events). Shift + right-click keeps the browser's own menu.
-      handleDOMEvents: { contextmenu: (view, e) => { if (!editable || e.shiftKey || view.state.selection.empty || view.state.selection.node) return false; e.preventDefault(); openResolveMenu(editor, e.clientX, e.clientY, { compact }); return true; } },
+      handleDOMEvents: { contextmenu: (view, e) => { if (!editable || e.shiftKey || view.state.selection.empty || view.state.selection.node || view.state.selection.$anchorCell) return false; e.preventDefault(); openResolveMenu(editor, e.clientX, e.clientY, { compact }); return true; } },
       attributes: { class: "cx-prose" + (compact ? " cx-compact" : ""), spellcheck: "true", lang: cx.settings.contentLang || navigator.language || "en" } },
     onUpdate: ({ editor: ed }) => onUpdate && onUpdate(ed),
   });

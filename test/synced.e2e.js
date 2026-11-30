@@ -18,7 +18,7 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   // --- create via slash menu on page A
   await page.evaluate((id) => window.codexApp.openPage(id), A); await page.waitForSelector(".cx-prose"); await page.waitForTimeout(300);
   await page.evaluate(() => { const ed = window.codexApp.view.editor; ed.commands.focus("end"); ed.commands.insertContent({ type: "paragraph" }); });
-  await page.keyboard.type("/synced block (new"); await page.waitForTimeout(500); await page.keyboard.press("Enter"); await page.waitForSelector(".cx-synced .cx-synced-body .ProseMirror"); await page.waitForTimeout(300);
+  await page.keyboard.type("/synced block (new"); await page.waitForTimeout(500); await page.keyboard.press("Enter"); await page.waitForSelector(".cx-modal input"); await page.waitForTimeout(250); await page.keyboard.type("Harbour contact"); await page.keyboard.press("Enter"); await page.waitForSelector(".cx-synced .cx-synced-body .ProseMirror"); await page.waitForTimeout(300);
   check("slash menu inserts a synced block with an embedded editor", (await page.$$(".cx-synced")).length === 1);
   await page.click(".cx-synced-body .ProseMirror"); await page.keyboard.type("Mara works at the harbour office"); await page.waitForTimeout(1200);
   const blocks = (await page.evaluate(async () => (await fetch("/api/synced")).json()));
@@ -70,7 +70,7 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   // --- block menu: Make synced block
   await page.evaluate((id) => window.codexApp.openPage(id), A); await page.waitForSelector(".cx-prose"); await page.waitForTimeout(400);
   await page.evaluate(() => { const ed = window.codexApp.view.editor; ed.commands.setContent({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Convert me" }] }] }); });
-  await page.hover(".cx-prose p"); await page.waitForSelector(".cx-h-grip"); await page.click(".cx-h-grip"); await page.locator(".cx-menu-item", { hasText: "Make synced block" }).click(); await page.waitForSelector(".cx-synced .ProseMirror"); await page.waitForTimeout(400);
+  await page.hover(".cx-prose p"); await page.waitForSelector(".cx-h-grip"); await page.click(".cx-h-grip"); await page.locator(".cx-menu-item", { hasText: "Make synced block" }).click(); await page.waitForSelector(".cx-modal input"); check("Make synced block asks for a name, preset with the block text", (await page.inputValue(".cx-modal input")).includes("Convert me"), await page.inputValue(".cx-modal input")); await page.keyboard.press("Enter"); await page.waitForSelector(".cx-synced .ProseMirror"); await page.waitForTimeout(400);
   check("block menu: Make synced block moves the content into the store", (await page.textContent(".cx-synced-body")).includes("Convert me") && (await page.evaluate(async () => (await (await fetch("/api/synced")).json()).some((x) => x.text.includes("Convert me")))));
   // ===== follow-ups: handles inside the block, backlinks, history, unsync everywhere =====
   const T = (t) => ({ type: "text", text: t }); const PP = (...c) => ({ type: "paragraph", content: c });

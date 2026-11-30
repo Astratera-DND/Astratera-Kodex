@@ -67,7 +67,9 @@ function seed(dir) {
 
   // ---- names, ideas, DC checks
   const folkId = folk.id; ws.addNames(["Brannoch", "Tessaly", "Corvin", "Marek", "Iska", "Torvald"], folkId);
-  ws.addIdea({ text: "What if the Grey Man is the Great Engine’s last operator?" }); ws.addIdea({ text: "A storm that turns every compass towards the Docks" }); ws.addIdea({ text: "Mara’s hand clicks faster when she lies", pageId: mara.id });
+  ws.addIdea({ text: "What if the Grey Man is the Great Engine’s last operator?", group: "NPC, Lore" }); ws.addIdea({ text: "A storm that turns every compass towards the Docks", group: "Encounter, Weather" });
+  ws.addIdea({ text: "Mara’s hand clicks faster when she lies", pageId: mara.id, group: "NPC" }); ws.addIdea({ text: "Sell the party a star chart that is slightly wrong", group: "Item, Encounter" }); ws.addIdea({ text: "Bar fight at the Brass Lamp – playlist: only slow jazz", group: "Music, Encounter" });
+  ws.addIdea({ text: "The Iron Faith hides the broken Great Engine from its own priests", group: "Lore, Faction" }); ws.addIdea({ text: "Concept art: the station dragon in the rain", group: "Art" });
   ws.saveDcCheck({ name: "Spot the loose floor plate", checkType: "perception", table: [{ dc: 10, text: "You notice that one plate sounds hollow." }, { dc: 15, text: "A thin wire runs under it – a tripwire." }, { dc: 20, text: "You see the whole trap, and who set it." }] });
   ws.saveDcCheck({ name: "Read the old Ironborn console", checkType: "investigation", table: [{ dc: 12, text: "The console is a maintenance log." }, { dc: 18, text: "Someone wiped the last entry on purpose." }] });
 
