@@ -40,4 +40,12 @@ function sessionFor(saved, dir) {
   for (const e of saved.list) { const id = e && e.win != null ? String(e.win).replace(/\W/g, "") : null; if (id === null || seen.has(id)) continue; seen.add(id); out.push({ win: id, bounds: e.bounds || null }); }
   return out.slice(0, 12);
 }
-module.exports = { restoreBounds, snapshot, overlap, nextWinId, sessionFor };
+/**
+ * "Close all windows" closes them one after the other: if every close rewrote the session, only the last window would be remembered.
+ * So a window that was closed only updates the session a moment later – and not at all when the app quits meanwhile (`quitting()`) or nothing is left (`count()`).
+ * Returns the timer.
+ */
+function saveSessionLater(save, { delay = 1500, quitting = () => false, count = () => 1 } = {}) {
+  const t = setTimeout(() => { if (!quitting() && count() > 0) save(); }, delay); if (t && t.unref) t.unref(); return t;
+}
+module.exports = { restoreBounds, snapshot, overlap, nextWinId, sessionFor, saveSessionLater };

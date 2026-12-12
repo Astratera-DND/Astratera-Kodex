@@ -51,6 +51,7 @@ const TG = (title, ...kids) => ({ type: "toggle", attrs: { indent: 0, open: fals
   // drag "Raumschiffe" (column 2 title) onto "Ship types"
   const stId = await page.$eval('.cx-cv-nav2 .cx-cv-cat:has-text("Ship types")', (e) => e.dataset.id);
   await page.dragAndDrop('.cx-cv-nav2 .cx-cv-page:has-text("Raumschiffe")', `.cx-cv-nav2 .cx-cv-cat[data-id="${stId}"]`); await page.waitForTimeout(700);
+  await page.waitForTimeout(900); // index.json is written a moment after a save
   check("dragging a concept onto a category moves it", JSON.parse(fs.readFileSync(path.join(dir, "index.json"), "utf8")).find((m) => m.title === "Raumschiffe").conceptCat === stId, "");
   await page.click('.cx-cv-nav2 .cx-cv-cat:has-text("Ship types")'); await page.waitForTimeout(400);
   check("a leaf sub-category shows only its concepts, the siblings stay in column 2", (await page.$$eval(".cx-cv-item .cx-cv-title", (n) => n.map((x) => x.textContent))).join() === "Raumschiffe" && (await page.$$(".cx-cv-nav2 .cx-cv-cat")).length >= 3, "");
@@ -105,7 +106,7 @@ const TG = (title, ...kids) => ({ type: "toggle", attrs: { indent: 0, open: fals
   // a concept page has its category row
   await page.evaluate((id) => window.codexApp.openPage(id), cs.find((m) => m.title === "Sauerstoff").id); await page.waitForSelector(".cx-concept-cat"); await page.waitForTimeout(400);
   check("a concept page shows its category and a link to the viewer", /Survival/.test(await page.textContent(".cx-concept-cat")) && (await page.$(".cx-concept-open")) !== null, await page.textContent(".cx-concept-cat"));
-  await page.click(".cx-concept-cat"); await page.click('.cx-menu-item:has-text("Energy & Technology")'); await page.waitForTimeout(900);
+  await page.click(".cx-concept-cat"); await page.click('.cx-menu-item:has-text("Energy & Technology")'); await page.waitForTimeout(900); await page.waitForTimeout(900); // the index file follows a moment after the save
   check("changing the category on the page is stored", JSON.parse(fs.readFileSync(path.join(dir, "index.json"), "utf8")).find((m) => m.title === "Sauerstoff").conceptCat === "energy", "");
   // Ctrl+K has the chip too
   await page.keyboard.press("Control+k"); await page.waitForSelector(".cx-search-scopes"); check("Ctrl+K lists Concepts as a scope chip", /Concepts/.test(await page.textContent(".cx-search-scopes")), ""); await page.keyboard.press("Escape");

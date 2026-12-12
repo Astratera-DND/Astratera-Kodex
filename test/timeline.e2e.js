@@ -91,7 +91,7 @@ const SHOTS = process.env.CODEX_SHOTS || null;
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "timeline-block.png") });
   // --- search sees nothing odd; delete + undo
   await page.click("[data-nav=timeline]"); await page.waitForSelector(".cx-tlv"); await page.click("[data-tl=history]"); await page.waitForTimeout(300);
-  const before = (await events()).length; await page.click(".cx-tl-ev.is-ms >> nth=0", { button: "right" }); await page.locator(".cx-at-menu .cx-menu-item", { hasText: "Delete" }).click(); await page.waitForSelector(".cx-modal [data-act=ok]"); await page.click(".cx-modal [data-act=ok]"); await page.waitForTimeout(400);
+  const before = (await events()).length; await page.click(".cx-tl-ev.is-ms >> nth=0", { button: "right" }); await page.locator(".cx-at-menu .cx-menu-item", { hasText: /^Delete…$/ }).click(); await page.waitForSelector(".cx-modal [data-act=ok]"); await page.click(".cx-modal [data-act=ok]"); await page.waitForTimeout(400);
   check("delete removes the event", (await events()).length === before - 1); check("an Undo is offered", (await page.textContent(".cx-toast")).includes("Undo"));
   await page.click(".cx-toast-btn"); await page.waitForTimeout(500); check("Undo brings it back", (await events()).length === before);
   // --- current milestone from the context menu, list mode

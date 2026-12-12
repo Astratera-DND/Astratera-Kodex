@@ -252,7 +252,7 @@ function buildPackage(src, rootId, options, { now = new Date() } = {}) {
   }
 
   let tlData = null; const tld = () => { if (!tlData) { try { tlData = src.timelineData(); } catch (e) { tlData = { timelines: [], events: [], players: [] }; } } return tlData; };
-  const eventInfo = (id) => { const d = tld(); const ev = d.events.find((e) => e.id === id); if (!ev) return null; const tl = d.timelines.find((t) => t.id === ev.timeline); return { title: ev.title, when: tl ? TL.fmtRange(tl, ev, d.events.filter((e) => e.timeline === tl.id)) : "", text: ev.text || "", doc: ev.doc || null }; };
+  const eventInfo = (id) => { const d = tld(); const off = !d.events.some((e) => e.id === id); const ev = d.events.find((e) => e.id === id) || (d.detached || []).find((e) => e.id === id); if (!ev) return null; const tl = d.timelines.find((t) => t.id === ev.timeline); return { title: ev.title, when: off ? (ev.off && ev.off.when) || "" : tl ? TL.fmtRange(tl, ev, d.events.filter((e) => e.timeline === tl.id)) : "", text: ev.text || "", doc: ev.doc || null }; };
   const assets = new Set();
   const dcById = new Map((typeof src.dcChecks === "function" ? src.dcChecks() : []).map((c) => [c.id, c])); const usedChecks = new Set(); // DC checks shown on the exported pages -> pkg.dcChecks
   const getSynced = (id) => src.getSynced(id);
@@ -271,7 +271,7 @@ function buildPackage(src, rootId, options, { now = new Date() } = {}) {
       check: (id) => { const ch = dcById.get(id); if (ch) usedChecks.add(id); return ch ? { label: DCM.labelOf(ch) } : null; },
       mention: (id) => { if (id !== it.id) mentions.add(id); }, image: (s) => { if (s && !/^(https?:|data:)/.test(s)) images.add(s); },
       card: (id) => { const cm = byId.get(id); if (!cm) return null; const cp = src.getPage(id); const sd = cp && summaryOf(expandSynced(cp.doc, getSynced)); return { title: cm.title || "Untitled", summary: sd ? keepBreaks(renderDoc(sd, {}, "text")).slice(0, 300).trim() : "" }; },
-      event: eventInfo, eventsOfPage: () => tld().events.filter((e) => (e.pages || e.linked || []).includes(it.id)).map((e) => eventInfo(e.id)).filter(Boolean),
+      event: eventInfo, eventsOfPage: () => [...tld().events, ...(tld().detached || [])].filter((e) => (e.pages || e.linked || []).includes(it.id)).map((e) => eventInfo(e.id)).filter(Boolean),
       speaker: (id) => (byId.get(id) || {}).title || "",
       skipStat: true, // the stat block goes into `statblock`, not into the text
     };

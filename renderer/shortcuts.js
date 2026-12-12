@@ -16,6 +16,7 @@ export const SHORTCUTS = {
   forward: S("Alt+ArrowRight|Ctrl+]", "Forward", "Navigation"),
   sidebar: S("Ctrl+\\", "Toggle sidebar", "Navigation"),
   settings: S("Ctrl+,", "Settings (shortcuts, sections)", "Navigation"),
+  loadLayout: S("Ctrl+Alt+L", "Load a window layout (desktop app: File › Window layouts)", "Navigation"),
   newTab: S("Ctrl+T", "New tab", "Tabs"),
   closeTab: S("Ctrl+W", "Close tab", "Tabs"),
   nextTab: S("Ctrl+Tab", "Next tab", "Tabs"),
@@ -29,6 +30,7 @@ export const SHORTCUTS = {
   quickTodo: S("Alt+T", "Quick to-do (press again: link this page)", "Page"),
   pinnedNote: S("Alt+P", "Pinned to-do note (unfold / fold)", "Page"),
   ideasPanel: S("Alt+Shift+I", "Ideas panel of this page", "Page"),
+  searchEvents: S("Alt+E", "Search timeline events (press again: everything) – from anywhere", "Navigation"),
   searchConcepts: S("Alt+K", "Search concepts (press again: culture lore) – from anywhere", "Navigation"),
   // ---- text editor (handled in editor/behaviour.js; the built-in key of a rebound action stops working)
   fmtBold: S("Ctrl+B", "Bold", "Text formatting", { ed: true }),
@@ -62,7 +64,7 @@ export const FIXED_KEYS = [
   { group: "Quick to-do box", rows: [["Enter", "Where to? Enter again saves"], ["Tab", "Choose the place without saving"], ["Alt+1 … Alt+5", "Save in one of the recent places"], ["Ctrl+Enter", "Save in the suggested place and close"], ["! / !! / !!!", "At the end of the text: priority steps"], ["Esc", "Close"]] },
   { group: "Quick idea box", rows: [["Ctrl+Enter", "Save"], ["Enter", "New line"], ["Alt+E", "Edit an idea you saved earlier"], ["Esc", "Close"]] },
   { group: "Pinned note", rows: [["Enter", "Add the note"], ["Shift+Enter", "New line"], ["Esc", "Fold the panel"]] },
-  { group: "Search", rows: [["Ctrl+F (again)", "This page → everything; in the To-do view: this list → all to-dos"], ["Ctrl+K (again)", "Search wider"], ["↑ / ↓ / Enter", "Choose a result / open it"]] },
+  { group: "Search", rows: [["Ctrl+F (again)", "This page → everything; in the To-do view: this list → all to-dos; on the Timeline page: events ↔ everything"], ["Ctrl+K (again)", "Search wider (on the Timeline page: events ↔ everything)"], ["↑ / ↓ / Enter", "Choose a result / open it"]] },
 ];
 
 const NAMED = { "\\": "Backslash", "[": "BracketLeft", "]": "BracketRight", "/": "Slash", ",": "Comma", ".": "Period", ";": "Semicolon", "'": "Quote", "-": "Minus", "=": "Equal", " ": "Space", Space: "Space" };

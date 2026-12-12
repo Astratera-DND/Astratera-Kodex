@@ -2,13 +2,14 @@
  * Astratera Kodex – Electron shell. The window only loads the local web UI served by src/server.js
  * (127.0.0.1, random port, random token), so the exact same UI can later run against a hosted server.
  */
-const { restoreBounds, snapshot, nextWinId, sessionFor } = require("./windowState");
+const { restoreBounds, snapshot, nextWinId, sessionFor, saveSessionLater } = require("./windowState");
 const { app, BrowserWindow, Menu, dialog, shell, globalShortcut, screen } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
 const { createServer } = require("../src/server");
 const WSM = require("../src/workspaces");
+const LAY = require("../src/layouts");
 
 const PROTOCOL = "astratera-lore";
 const APP_ICON = path.join(__dirname, process.platform === "win32" ? "icon.ico" : "icon.png"); // title bar + taskbar
@@ -87,10 +88,30 @@ const workspaceHost = {
     const c = readConfig(); if ("idea" in patch) c.captureHotkey = patch.idea; if ("todo" in patch) c.todoHotkey = patch.todo; writeConfig(c);
     const failed = registerHotkeys(); return { ...workspaceHost.hotkeys(), failed };
   },
+  /** Window layouts (File › Window layouts): named snapshots of all windows + tabs, kept per workspace in this computer's config file. */
+  layouts: {
+    list: () => layoutsOf(),
+    async save(name) { const cap = await captureWindows(); const r = LAY.save(layoutsOf(), name, cap.windows, cap.focus); setLayouts(r.list); return { layout: r.layout, replaced: r.replaced }; },
+    rename(id, name) { setLayouts(LAY.rename(layoutsOf(), id, name)); },
+    remove(id) { setLayouts(LAY.remove(layoutsOf(), id)); },
+    load: (id) => loadLayout(id),
+  },
   forget(dir) { const c = readConfig(); c.recentWorkspaces = WSM.forgetRecent(c.recentWorkspaces, dir); writeConfig(c); buildMenu(); },
   renamed(dir, name) { const c = readConfig(); c.recentWorkspaces = WSM.renameRecent(c.recentWorkspaces, dir, name); writeConfig(c); buildMenu(); },
 };
-const askRenderer = (js) => { const w = [...windows].find((x) => !x.isDestroyed()); if (w) { w.show(); w.focus(); w.webContents.executeJavaScript(js).catch(() => {}); } };
+/** Dialogs of the menu open in the window you are working in (else the first one). */
+const askRenderer = (js) => { const f = BrowserWindow.getFocusedWindow(); const w = f && windows.has(f) && !f.isDestroyed() ? f : [...windows].find((x) => !x.isDestroyed()); if (w) { w.show(); w.focus(); w.webContents.executeJavaScript(js).catch(() => {}); } };
+
+// ---------------------------------------------------------------- window layouts (the logic is src/layouts.js, tested without Electron)
+const layoutKey = () => path.resolve(currentDir() || "").toLowerCase();
+const layoutsOf = () => LAY.cleanList((readConfig().layouts || {})[layoutKey()]);
+const setLayouts = (list) => { const c = readConfig(); c.layouts = { ...(c.layouts || {}), [layoutKey()]: list }; writeConfig(c); buildMenu(); };
+const layoutHost = require("./layoutHost");
+const captureWindows = () => layoutHost.capture(windows, snapshot);
+async function loadLayout(id) {
+  const l = layoutsOf().find((x) => x.id === id); if (!l || !url) return false;
+  await layoutHost.load(l, { windows, winIds, flush: flushWindows, openWindow, nextWinId, encodeBoot: LAY.encodeBoot }); return true;
+}
 
 /** Remember which windows are open (and where), so the next start brings them all back – each with its own tabs. Not after the quit started: closing the windows then must not empty the list. */
 function saveSession() {
@@ -99,9 +120,9 @@ function saveSession() {
 }
 /**
  * One window. `tab`: a torn-off tab (starts with just that tab). `fresh`: a new empty window (Home tab). `restore`: { win, bounds } from the last session –
- * the window keeps its id, so it finds its own tab list again. Every window except the one with id "" has its own tab list (?win=<id>).
+ * the window keeps its id, so it finds its own tab list again. `boot`: the tabs to start with (a loaded layout, see src/layouts.js encodeBoot). Every window except the one with id "" has its own tab list (?win=<id>).
  */
-function openWindow({ tab = null, x, y, fresh = false, restore = null } = {}) {
+function openWindow({ tab = null, x, y, fresh = false, restore = null, boot = "" } = {}) {
   const displays = [screen.getPrimaryDisplay(), ...screen.getAllDisplays().filter((d) => d.id !== screen.getPrimaryDisplay().id)];
   const used = [...winIds.values()];
   const id = restore ? String(restore.win) : (fresh || tab) || used.includes("") ? nextWinId(used) : "";
@@ -111,16 +132,17 @@ function openWindow({ tab = null, x, y, fresh = false, restore = null } = {}) {
   const placed = first || restore;
   const win = new BrowserWindow({ ...(placed ? { width: st.width, height: st.height, ...(st.x !== undefined ? { x: st.x, y: st.y } : {}) } : { width: 1100, height: 800, ...(at || {}) }), minWidth: 360, minHeight: 400, backgroundColor: "#191919", title: "Astratera Kodex", icon: APP_ICON, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
   windows.add(win); winIds.set(win, id);
-  win.on("closed", () => { windows.delete(win); winIds.delete(win); if (windows.size) saveSession(); }); // closing one of several windows on purpose = it stays closed; the last one is remembered
+  // closing one of several windows on purpose = it stays closed; but "Close all windows" must not leave only the last one in the session: the update is delayed and skipped when the app quits meanwhile
+  win.on("closed", () => { windows.delete(win); winIds.delete(win); saveSessionLater(saveSession, { quitting: () => quitting, count: () => windows.size }); });
   if (placed && st.maximized) win.maximize();
   // remember place + size (debounced while moving / resizing, and once more on close)
-  let t = null; const remember = () => { if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return; if (id === "") { const c = readConfig(); c.windowState = snapshot(win); writeConfig(c); } saveSession(); };
+  let t = null; const remember = (session = true) => { if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return; if (id === "") { const c = readConfig(); c.windowState = snapshot(win); writeConfig(c); } if (session) saveSession(); };
   const later = () => { clearTimeout(t); t = setTimeout(remember, 600); };
   for (const ev of ["resize", "move", "maximize", "unmaximize"]) win.on(ev, later);
-  win.on("close", () => { clearTimeout(t); remember(); });
+  win.on("close", () => { clearTimeout(t); remember(false); }); // the session is not touched by a closing window (see "closed")
   win.webContents.setWindowOpenHandler(({ url: u }) => { if (/^(https?:|astratera-[a-z-]+:)/.test(u)) shell.openExternal(u); return { action: "deny" }; });
   win.webContents.on("will-navigate", (e, u) => { if (!u.startsWith("http://127.0.0.1:")) { e.preventDefault(); if (/^https?:/.test(u)) shell.openExternal(u); } });
-  win.loadURL(url + (id ? `&win=${id}` : "") + (tab ? `&tab=${encodeURIComponent(tab)}` : fresh ? "&fresh=1" : ""));
+  win.loadURL(url + (id ? `&win=${id}` : "") + (tab ? `&tab=${encodeURIComponent(tab)}` : fresh ? "&fresh=1" : boot ? "&boot=" + boot : ""));
   saveSession();
   return win;
 }
@@ -189,6 +211,11 @@ function buildMenu() {
         { label: "Save workspace as…", click: () => askRenderer("window.codexApp.saveWorkspaceAs && window.codexApp.saveWorkspaceAs()") },
         { label: "Rename workspace…", click: () => askRenderer("window.codexApp.renameWorkspace && window.codexApp.renameWorkspace()") },
         { label: "Show workspace folder", click: () => { const d = currentDir(); if (d) shell.openPath(d); } },
+      ] },
+      { label: "Window layouts", submenu: [
+        { label: "Save current layout…", click: () => askRenderer("window.codexApp.saveLayout && window.codexApp.saveLayout()") },
+        { label: "Load layout…", click: () => askRenderer("window.codexApp.loadLayout && window.codexApp.loadLayout()") },
+        ...(() => { const ls = layoutsOf().slice(0, 12); return ls.length ? [{ type: "separator" }, ...ls.map((l) => ({ label: l.name, click: () => loadLayout(l.id) }))] : []; })(),
       ] },
       { label: "Import Notion export (folder)…", click: () => workspaceHost.importNotion() },
       { label: "Quick idea…", accelerator: "CmdOrCtrl+Alt+I", registerAccelerator: false, click: () => openCapture() },

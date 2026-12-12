@@ -12,10 +12,14 @@ import * as LS from "../../src/lifespan.js";
 import { docText } from "../../src/docText.js";
 import { pickIcon } from "./iconPicker.js";
 import { chooseCategory } from "./concepts.js";
+import { mountClashHint } from "./nameClash.js";
 
 const SAVE_MS = 700;
 const live = new Set(); // open page views, flushed on unload
 window.addEventListener("beforeunload", () => live.forEach((v) => v.flush(true)));
+
+/** Open views of one page (editor may be null while loading). */
+export const viewsOfPage = (id) => [...live].filter((v) => v.id === id);
 
 export class PageView {
   constructor(container, id, { onSearch, readOnly = false, peek = false } = {}) {
@@ -40,6 +44,7 @@ export class PageView {
     const pg = this.page;
     this.root.classList.toggle("is-read", this.readOnly);
     this.root.innerHTML = `<article class="cx-page${this.peek ? " is-peek" : ""}">
+      <div class="cx-clash-hint" hidden></div>
       <div class="cx-cover-wrap"></div>
       <div class="cx-head">
         <div class="cx-icon-row"><button class="cx-pageicon" type="button" data-emoji title="Change icon"></button><span class="cx-head-actions"><button type="button" class="cx-link" data-act="icon">Add icon</button><button type="button" class="cx-link" data-act="cover">Add cover</button></span></div>
@@ -63,6 +68,7 @@ export class PageView {
     this.root.querySelector("[data-act=cover]").addEventListener("click", () => this.pickCover());
     this.secbar = mountSectionBar(this.root.querySelector(".cx-secbar"), this.editor, () => this.page.type);
     this.drawBacklinks();
+    this.clash = mountClashHint(this); // the hint about names that sound like this title
     if (!pg.title && !this.readOnly) this.root.querySelector(".cx-title").focus();
     else this.restorePos();
     this.trackPos();
@@ -137,7 +143,7 @@ export class PageView {
   }
   drawTitle() {
     const t = this.root.querySelector(".cx-title"); t.textContent = this.page.title || ""; t.contentEditable = this.readOnly ? "false" : "plaintext-only";
-    t.addEventListener("input", () => { this.page.title = t.textContent.replace(/\n/g, " "); this.metaChanged(); });
+    t.addEventListener("input", () => { this.page.title = t.textContent.replace(/\n/g, " "); this.metaChanged(); if (this.clash) this.clash.check(); });
     t.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); this.editor.commands.focus("start"); } });
   }
 
@@ -155,7 +161,7 @@ export class PageView {
     if (!dl) { dl = document.createElement("datalist"); dl.id = "cx-taglist-all"; document.body.appendChild(dl); }
     const all = new Set(); for (const p of cx.pages.values()) for (const x of p.tags || []) all.add(x.label); dl.innerHTML = [...all].sort().map((l) => `<option value="${esc(l)}">`).join("");
     const sel = box.querySelector(".cx-type"); sel.disabled = this.readOnly;
-    sel.onchange = () => { pg.type = sel.value; this.metaChanged(); this.drawMeta(); };
+    sel.onchange = () => { pg.type = sel.value; this.metaChanged(); this.drawMeta(); if (this.clash) this.clash.check(true); };
     box.querySelectorAll(".cx-tag-x").forEach((b) => (b.onclick = () => { pg.tags.splice(Number(b.dataset.i), 1); this.metaChanged(); this.drawMeta(); }));
     const inp = box.querySelector(".cx-tag-input"); inp.disabled = this.readOnly;
     const add = () => { const v = inp.value.trim(); if (!v) return; pg.tags = pg.tags || []; if (!pg.tags.some((x) => x.label === v)) { const color = cx.ensureTagColor(v); pg.tags.push({ label: v, color }); } this.metaChanged(); this.drawMeta(); box.querySelector(".cx-tag-input").focus(); };
@@ -311,6 +317,7 @@ export class PageView {
     this.dead = true; live.delete(this); if (this.off) this.off();
     this.save.flush && this.save.flush();
     await this.flush();
+    if (this.clash) { this.clash.destroy(); this.clash = null; }
     if (this.secbar) { this.secbar.destroy(); this.secbar = null; }
     if (this.todoOff) { this.todoOff(); this.todoOff = null; }
     if (this.editor) { this.editor.destroy(); this.editor = null; }

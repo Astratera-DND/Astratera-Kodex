@@ -9,6 +9,7 @@ import { suggest } from "../../src/nameGen.js";
 import { parseNameText, formatNameText, formatNameCsv } from "../../src/nameList.js";
 import { popMenu } from "./menu.js";
 import { pickPage } from "./picker.js";
+import { clashLabel, hitText } from "./nameClash.js";
 
 const folkTitle = (id) => { const m = id && cx.pages.get(id); return m ? m.title || "Untitled" : ""; };
 const lsGet = (k, d = null) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } };
@@ -25,12 +26,26 @@ export function pageFolk(page) {
 const folkOptions = () => cx.folkPages().map((m) => ({ id: m.id, title: m.title || "Untitled" }));
 const knownFolk = (n) => (n.folk && cx.pages.has(n.folk) ? n.folk : "");
 
+// ------------------------------------------------------------------------------------------------- names that are easy to mix up
+/** Other names of the list that are still free (used ones are pages by now, and the pages are compared anyway). */
+let extraFor = null, extraBase = [];
+const listExtra = (exceptId, more = []) => { if (extraFor !== cx.names) { extraFor = cx.names; extraBase = cx.names.filter((n) => !n.used).map((n) => ({ id: "n:" + n.id, title: n.name, type: null })); } const me = "n:" + exceptId; return [...extraBase.filter((x) => x.id !== me), ...more.map((t, i) => ({ id: "t:" + i, title: t, type: null }))]; };
+const clashMemo = new Map(); let clashMemoVer = "";
+/** Pages and free list names that `name` could be mistaken for (memoised until a page or the list changes). min: "similar" | "close". */
+export function clashHits(name, { exceptId = null, min = "similar", more = [] } = {}) {
+  const ver = cx.nameClashVersion() + ":" + cx.names.length; if (ver !== clashMemoVer) { clashMemo.clear(); clashMemoVer = ver; }
+  const key = fold(name) + "|" + exceptId + "|" + min + "|" + more.join("\u0001"); let r = clashMemo.get(key);
+  if (!r) { r = cx.similarNames(name, { min, limit: 6, extra: listExtra(exceptId, more.filter((t) => fold(t) !== fold(name))) }); clashMemo.set(key, r); }
+  return r;
+}
+
 // ------------------------------------------------------------------------------------------------- the Names page
 export function renderNamesView(box) {
   let folkF = "all", showUsed = lsGet("cx.names.used") !== "0", q = "", selectMode = false, sugOpen = false, sugSeed = 1, visIds = []; const selected = new Set();
   const host = document.createElement("div"); host.className = "cx-home cx-names"; box.appendChild(host);
   host.innerHTML = `<h1>🏷 NPC names</h1><div class="cx-home-sub"></div>
     <div class="cx-nm-add"><textarea class="cx-input" rows="2" placeholder="Add names – one per line or separated by commas"></textarea><select class="cx-input cx-nm-folk" title="Which folk these names belong to"></select><button type="button" class="cx-btn cx-btn-primary" data-add>Add</button></div>
+    <div class="cx-nm-clash" hidden></div>
     <div class="cx-idea-tools cx-nm-chips"></div>
     <div class="cx-idea-tools"><label class="cx-nm-chk"><input type="checkbox" data-used> show used names</label><button type="button" class="cx-chip" data-tool="collect" title="NPC page titles become used names (of the page's folk)">Collect from pages</button><button type="button" class="cx-chip" data-tool="suggest" title="New names that sound like the ones this folk already has">Suggest names</button><button type="button" class="cx-chip" data-tool="select">Select</button><button type="button" class="cx-chip" data-tool="export">Export ▾</button><span class="cx-spacer"></span><input class="cx-input cx-idea-filter" placeholder="Filter…"></div>
     <div class="cx-nm-selbar" hidden></div><div class="cx-nm-sug" hidden></div>
@@ -52,7 +67,7 @@ export function renderNamesView(box) {
     const groups = new Map(); for (const n of vis) { const k = knownFolk(n); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(n); }
     const order = [...groups.keys()].sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1) || folkTitle(a).localeCompare(folkTitle(b)));
     list.innerHTML = order.map((k) => `<div class="cx-idea-group"><div class="cx-idea-grouphead">${k ? esc(folkTitle(k)) : "Unsorted"}<span class="cx-side-n">${groups.get(k).length}</span></div><div class="cx-nm-grid">${groups.get(k).sort((a, b) => a.name.localeCompare(b.name)).map(nameHtml).join("")}</div></div>`).join("") || `<div class="cx-empty">${all.length ? "Nothing matches." : "No names yet. Paste a list above – one name per line (or “# Folk” headings) – and pick the folk they belong to."}</div>`;
-    drawSel(); drawSug();
+    drawSel(); drawSug(); scheduleFlags();
   };
   const selbar = host.querySelector(".cx-nm-selbar"), sugBox = host.querySelector(".cx-nm-sug");
   const drawSel = () => {
@@ -64,11 +79,26 @@ export function renderNamesView(box) {
   const drawSug = () => {
     sugBox.hidden = !sugOpen; if (!sugOpen) return;
     const target = sugTarget(); const key = folkF === "all" ? target : folkF; const train = folkF === "all" && !target ? cx.names : cx.names.filter((n) => knownFolk(n) === key); const pool = train.length >= 5 ? train : cx.names;
-    const r = suggest(pool.map((n) => n.name), { count: 14, seed: sugSeed, avoid: cx.names.map((n) => n.name) });
+    const r0 = suggest(pool.map((n) => n.name), { count: 45, seed: sugSeed, avoid: cx.names.map((n) => n.name) });
+    // names that are too close to a page or to a name you already have are left out; weaker matches get a ⚠
+    const checked = r0.names.map((name) => ({ name, hits: clashHits(name, { min: "similar" }) })); const kept = checked.filter((x) => !x.hits.some((h) => h.tier !== "similar")).slice(0, 14);
+    const skipped = checked.length - checked.filter((x) => !x.hits.some((h) => h.tier !== "similar")).length;
+    const r = { names: kept.map((x) => x.name), reason: r0.reason && !kept.length ? r0.reason : null, hits: new Map(kept.map((x) => [x.name, x.hits])) };
     const label = folkTitle(target) || "Unsorted";
-    sugBox.innerHTML = r.reason ? `<div class="cx-dim">Add at least five names first – the suggestions copy the style of the names you already have.</div>` : `<div class="cx-dim">Like your ${esc(train.length >= 5 ? label : "existing")} names – click to add to <b>${esc(label)}</b>:</div><div class="cx-nm-grid">${r.names.map((s) => `<button type="button" class="cx-nm-sugchip" data-sug="${esc(s)}">${esc(s)}</button>`).join("")}</div><div class="cx-taglist"><button type="button" class="cx-chip" data-sugmore>More</button><button type="button" class="cx-chip" data-sugall>Add all</button><button type="button" class="cx-chip" data-sugclose>Close</button></div>`;
+    sugBox.innerHTML = r.reason ? `<div class="cx-dim">Add at least five names first – the suggestions copy the style of the names you already have.</div>` : `<div class="cx-dim">Like your ${esc(train.length >= 5 ? label : "existing")} names – click to add to <b>${esc(label)}</b>:</div><div class="cx-nm-grid">${r.names.map((s) => { const h = r.hits.get(s); return `<button type="button" class="cx-nm-sugchip${h.length ? " is-flagged" : ""}" data-sug="${esc(s)}"${h.length ? ` title="${esc(clashLabel(h, 3))}"` : ""}>${esc(s)}</button>`; }).join("")}</div>${skipped ? `<div class="cx-dim cx-nm-skipped">${skipped} suggestion${skipped === 1 ? "" : "s"} left out – too close to a name you already have.</div>` : ""}<div class="cx-taglist"><button type="button" class="cx-chip" data-sugmore>More</button><button type="button" class="cx-chip" data-sugall>Add all</button><button type="button" class="cx-chip" data-sugclose>Close</button></div>`;
   };
-  const nameHtml = (n) => `<span class="cx-nm${n.used ? " is-used" : ""}${selected.has(n.id) ? " is-sel" : ""}" data-id="${n.id}" title="${esc(n.note || "")}${n.used && n.usedOn ? (n.note ? " · " : "") + "used on " + esc(folkTitle(n.usedOn) || "a page") : ""}"><button type="button" class="cx-nm-name" data-a="copy">${esc(n.name)}</button><button type="button" class="cx-nm-b" data-a="used" title="${n.used ? "Mark as unused" : "Mark as used"}">${n.used ? "↺" : "✓"}</button><button type="button" class="cx-nm-b" data-a="more" title="More">⋯</button></span>`;
+  // ⚠ on free names that are close to a page or to another free name; worked out in small batches so a long list does not freeze the page
+  const flags = new Map(); let flagsVer = "", flagTimer = null;
+  const flagHtml = (n) => { const h = flags.get(n.id); return h && h.length ? `<span class="cx-nm-flag" title="${esc(clashLabel(h, 3))}">⚠</span>` : ""; };
+  const scheduleFlags = () => {
+    clearTimeout(flagTimer); const ver = cx.nameClashVersion() + ":" + cx.names.length; if (ver !== flagsVer) { flags.clear(); flagsVer = ver; }
+    const todo = cx.names.filter((n) => !n.used && !flags.has(n.id)); if (!todo.length) return;
+    flagTimer = setTimeout(() => {
+      const t0 = performance.now(); for (const n of todo.slice(0, 60)) { if (performance.now() - t0 > 10) break; const h = clashHits(n.name, { exceptId: n.id, min: "close" }); flags.set(n.id, h); const el = list.querySelector(`.cx-nm[data-id="${n.id}"]`); if (el && h.length && !el.querySelector(".cx-nm-flag")) el.querySelector(".cx-nm-name").insertAdjacentHTML("afterend", flagHtml(n)); }
+      scheduleFlags();
+    }, 0);
+  };
+  const nameHtml = (n) => `<span class="cx-nm${n.used ? " is-used" : ""}${selected.has(n.id) ? " is-sel" : ""}" data-id="${n.id}" title="${esc(n.note || "")}${n.used && n.usedOn ? (n.note ? " · " : "") + "used on " + esc(folkTitle(n.usedOn) || "a page") : ""}"><button type="button" class="cx-nm-name" data-a="copy">${esc(n.name)}</button>${flagHtml(n)}<button type="button" class="cx-nm-b" data-a="used" title="${n.used ? "Mark as unused" : "Mark as used"}">${n.used ? "↺" : "✓"}</button><button type="button" class="cx-nm-b" data-a="more" title="More">⋯</button></span>`;
   host.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-a]"); const row = e.target.closest(".cx-nm"); if (!b || !row) return; const n = cx.names.find((x) => x.id === row.dataset.id); if (!n) return; const a = b.dataset.a;
     if (a === "copy" && (selectMode || e.ctrlKey || e.metaKey)) { if (selected.has(n.id)) selected.delete(n.id); else selected.add(n.id); draw(); return; }
@@ -87,9 +117,17 @@ export function renderNamesView(box) {
       const r = await cx.addNames(g.names.map((x) => x.name), folk); added += r.added.length; skipped += r.skipped; last = folk;
       for (const nm of r.added) { const src = g.names.find((x) => x.name.toLowerCase() === nm.name.toLowerCase()); if (src && (src.note || src.used)) await cx.updateName(nm.id, { note: src.note, ...(src.used ? { used: true } : {}) }); }
     }
-    ta.value = ""; cx.toast(`${added} name${added === 1 ? "" : "s"} added${skipped ? `, ${skipped} already there` : ""}${unknown.length ? ` · no folk page called ${unknown.join(", ")} – put in Unsorted` : ""}`, { ms: unknown.length ? 4500 : 1800 });
+    ta.value = ""; clashBox.hidden = true; cx.toast(`${added} name${added === 1 ? "" : "s"} added${skipped ? `, ${skipped} already there` : ""}${unknown.length ? ` · no folk page called ${unknown.join(", ")} – put in Unsorted` : ""}`, { ms: unknown.length ? 4500 : 1800 });
     if (parsed.groups.length === 1 && last) folkF = last; draw(); ta.focus();
   };
+  // before you commit: names you are about to add that sound like a page or like each other
+  const clashBox = host.querySelector(".cx-nm-clash"); let clashT = null;
+  const checkTyped = () => {
+    const typed = parseNameText(ta.value).groups.flatMap((g) => g.names.map((x) => x.name)).slice(0, 60); const rows = [];
+    for (const name of typed) { const h = clashHits(name, { min: "similar", more: typed.filter((t) => t !== name) }); if (h.length) rows.push(`<b>${esc(name)}</b> – ${esc(h.slice(0, 3).map(hitText).join("; "))}${h.length > 3 ? ` +${h.length - 3}` : ""}`); }
+    clashBox.hidden = !rows.length; clashBox.innerHTML = rows.length ? `⚠ Easy to mix up:<br>${rows.slice(0, 6).join("<br>")}${rows.length > 6 ? `<br>… and ${rows.length - 6} more` : ""}<div class="cx-dim">Nothing is blocked – you can still add them.</div>` : "";
+  };
+  ta.addEventListener("input", () => { clearTimeout(clashT); clashT = setTimeout(checkTyped, 300); });
   ta.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); host.querySelector("[data-add]").click(); } };
   const download = (name, text, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); };
   host.querySelector('[data-tool="collect"]').onclick = async () => {
@@ -137,12 +175,13 @@ export function openNamePicker({ pageId = null, folk = "", allowTitle = false } 
   return new Promise(async (resolve) => {
     await cx.refreshNames();
     const wrap = document.createElement("div"); wrap.className = "cx-modal-wrap";
-    wrap.innerHTML = `<div class="cx-modal cx-picker cx-namepick"><div class="cx-modal-title">NPC name</div><div class="cx-idea-tools cx-np-chips"></div><input class="cx-input" placeholder="Search a name – or type a new one …"><div class="cx-picker-list"></div><div class="cx-np-foot"><label class="cx-nm-chk"><input type="checkbox" data-mark> mark as used</label><button type="button" class="cx-chip" data-rand title="Pick a random unused name (Alt+D)">🎲 Random</button><span class="cx-spacer"></span><span class="cx-dim cx-np-hint">Enter inserts${allowTitle ? " · Shift+Enter = page title" : ""} · Esc closes</span></div></div>`;
+    wrap.innerHTML = `<div class="cx-modal cx-picker cx-namepick"><div class="cx-modal-title">NPC name</div><div class="cx-idea-tools cx-np-chips"></div><input class="cx-input" placeholder="Search a name – or type a new one …"><div class="cx-picker-list"></div><div class="cx-np-foot"><label class="cx-nm-chk"><input type="checkbox" data-mark> mark as used</label><button type="button" class="cx-chip" data-rand title="Pick a random unused name (Alt+D) – skips names that sound like an existing one">🎲 Random</button><span class="cx-spacer"></span><span class="cx-dim cx-np-hint">Enter inserts${allowTitle ? " · Shift+Enter = page title" : ""} · Esc closes</span></div></div>`;
     const input = wrap.querySelector("input.cx-input"), list = wrap.querySelector(".cx-picker-list"), chips = wrap.querySelector(".cx-np-chips"), mark = wrap.querySelector("[data-mark]");
     mark.checked = lsGet("cx.names.mark") !== "0"; mark.onchange = () => lsSet("cx.names.mark", mark.checked ? "1" : "0");
     let folkF = folk && cx.pages.has(folk) ? folk : "all"; let items = [], pool = [], idx = 0, adding = null, pinned = null;
     const done = (v) => { wrap.remove(); resolve(v); };
     const choose = async (name, asTitle) => { if (mark.checked) { const n = name.id ? name : null; if (n) await cx.updateName(n.id, { used: true, usedOn: pageId || null }); } done({ name: name.name || name, asTitle: !!asTitle }); };
+    const pickFlag = (n) => { const h = clashHits(n.name, { exceptId: n.id, min: "close" }); return h.length ? `<span class="cx-nm-flag" title="${esc(clashLabel(h, 3))}">⚠</span>` : ""; };
     const draw = () => {
       const folks = folkOptions().filter((f) => cx.names.some((n) => knownFolk(n) === f.id) || f.id === folkF);
       chips.innerHTML = `<button type="button" class="cx-chip${folkF === "all" ? " is-on" : ""}" data-f="all">All</button>${folks.map((f) => `<button type="button" class="cx-chip${folkF === f.id ? " is-on" : ""}" data-f="${f.id}">${esc(f.title)}</button>`).join("")}${cx.names.some((n) => !knownFolk(n)) ? `<button type="button" class="cx-chip${folkF === "" ? " is-on" : ""}" data-f="__none">Unsorted</button>` : ""}`;
@@ -151,17 +190,17 @@ export function openNamePicker({ pageId = null, folk = "", allowTitle = false } 
       pool = cx.names.filter((n) => !n.used && (folkF === "all" || knownFolk(n) === folkF) && (!f || fold(n.name).includes(f))).sort((a, b) => a.name.localeCompare(b.name));
       items = pool.slice(0, 60); if (pinned && pool.includes(pinned)) items = [pinned, ...items.filter((x) => x !== pinned)]; else pinned = null;
       const typed = input.value.trim(); const dup = typed && cx.names.some((n) => fold(n.name) === fold(typed) && (folkF === "all" ? true : knownFolk(n) === folkF));
-      adding = typed && !dup ? typed : null; const target = folkF === "all" ? (folk && cx.pages.has(folk) ? folk : "") : folkF;
+      adding = typed && !dup ? typed : null; const addHits = adding ? clashHits(adding, { min: "similar" }) : []; const target = folkF === "all" ? (folk && cx.pages.has(folk) ? folk : "") : folkF;
       const rows = items.map((n, i) => ({ n, i })); const addRow = adding ? 1 : 0; if (idx >= items.length + addRow) idx = Math.max(0, items.length + addRow - 1);
-      list.innerHTML = rows.map(({ n, i }) => `<div class="cx-picker-item${i === idx ? " is-on" : ""}" data-i="${i}"><b>${esc(n.name)}</b> <span class="cx-dim">${esc(folkTitle(knownFolk(n)) || "Unsorted")}${n.note ? " · " + esc(n.note) : ""}</span>${allowTitle ? `<button type="button" class="cx-nm-b" data-title="${i}" title="Use as the page title">as title</button>` : ""}</div>`).join("")
-        + (adding ? `<div class="cx-picker-item${idx === items.length ? " is-on" : ""}" data-add>＋ Add “${esc(adding)}” to ${esc(folkTitle(target) || "Unsorted")} and use it</div>` : "")
+      list.innerHTML = rows.map(({ n, i }) => `<div class="cx-picker-item${i === idx ? " is-on" : ""}" data-i="${i}"><b>${esc(n.name)}</b>${pickFlag(n)} <span class="cx-dim">${esc(folkTitle(knownFolk(n)) || "Unsorted")}${n.note ? " · " + esc(n.note) : ""}</span>${allowTitle ? `<button type="button" class="cx-nm-b" data-title="${i}" title="Use as the page title">as title</button>` : ""}</div>`).join("")
+        + (adding ? `<div class="cx-picker-item${idx === items.length ? " is-on" : ""}" data-add>＋ Add “${esc(adding)}” to ${esc(folkTitle(target) || "Unsorted")} and use it</div>${addHits.length ? `<div class="cx-nm-clash">⚠ ${esc(addHits.slice(0, 3).map(hitText).join("; "))}</div>` : ""}` : "")
         || `<div class="cx-dim cx-picker-empty">${cx.names.length ? "No unused names here. Type one to add it." : "No names yet – type one, or collect them on the Names page."}</div>`;
       list.querySelectorAll("[data-i]").forEach((n) => (n.onmousedown = (e) => { e.preventDefault(); const asTitle = !!e.target.closest("[data-title]"); choose(items[Number(n.dataset.i)], asTitle); }));
       const ad = list.querySelector("[data-add]"); if (ad) ad.onmousedown = (e) => { e.preventDefault(); addNew(false); };
       const on = list.querySelector(".is-on"); if (on) on.scrollIntoView({ block: "nearest" });
     };
     const addNew = async (asTitle) => { const typed = input.value.trim(); if (!typed) return; const target = folkF === "all" ? (folk && cx.pages.has(folk) ? folk : "") : folkF; const r = await cx.addNames([typed], target); const n = r.added[0] || cx.names.find((x) => fold(x.name) === fold(typed)); if (n) { if (mark.checked) await cx.updateName(n.id, { used: true, usedOn: pageId || null }); done({ name: n.name, asTitle }); } else done(null); };
-    const rand = () => { if (!pool.length) return; pinned = pool[Math.floor(Math.random() * pool.length)]; idx = 0; draw(); };
+    const rand = () => { if (!pool.length) return; let pick = null; for (let i = 0; i < 25 && !pick; i++) { const c = pool[Math.floor(Math.random() * pool.length)]; if (!clashHits(c.name, { exceptId: c.id, min: "close" }).length) pick = c; } pinned = pick || pool[Math.floor(Math.random() * pool.length)]; idx = 0; draw(); }; // 🎲 skips names that sound like another one
     wrap.querySelector("[data-rand]").onmousedown = (e) => { e.preventDefault(); rand(); input.focus(); };
     input.oninput = () => { pinned = null; idx = 0; draw(); };
     wrap.addEventListener("keydown", (e) => {

@@ -20,6 +20,13 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   await start([toggle({}, P("body"))]); await press(2); await eq("toggle + heading 2 stays a toggle with level 2", "toggle#2[paragraph[x],paragraph[body]]");
   await press(0); await eq("Ctrl+Shift+0 first takes the heading look away", "toggle[paragraph[x],paragraph[body]]");
   await press(0); await eq("…and the second turns it into plain text", "paragraph[x] paragraph[body]");
+  // a plain toggle has no box (the box only shows when asked for)
+  await start([toggle({}, P("body"))]); check("a plain toggle shows no checkbox", !(await page.isVisible(".cx-toggle-check")), "");
+  // a bullet under / inside a to-do keeps its bullet
+  await start([{ type: "taskList", content: [{ type: "taskItem", attrs: { checked: false }, content: [P("x"), { type: "bulletList", content: [{ type: "listItem", content: [P("nested")] }] }] }] }, { type: "bulletList", content: [{ type: "listItem", content: [P("below")] }] }]);
+  const marks = await page.$$eval(".cx-prose li", (l) => l.map((e) => getComputedStyle(e).display + "/" + getComputedStyle(e).listStyleType));
+  check("a bullet nested in a to-do is still a list item with a marker", marks[1] && marks[1].startsWith("list-item/") && !marks[1].endsWith("/none"), marks.join(" "));
+  check("a bullet right after a to-do is still a list item with a marker", marks[2] && marks[2].startsWith("list-item/") && !marks[2].endsWith("/none"), marks.join(" "));
   // checkbox on a toggle
   await start([toggle({}, P("body"))]); await press(4); await eq("toggle + to-do = checkbox in the title", "toggle{c=false}[paragraph[x],paragraph[body]]");
   check("the box is shown in front of the title", await page.isVisible(".cx-toggle-check"), "");

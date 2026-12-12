@@ -483,7 +483,8 @@ export function renderTodoView(box, { sel: wanted = null } = {}) {
   });
 
   // ------------------------------------------------------------------ data
-  async function loadPageTasks() { try { pageTasks = await api.pageTasks(); } catch (e) { pageTasks = []; } render(); }
+  let ptSig = null; // the list is only drawn again when it really changed (it is asked for every few seconds)
+  async function loadPageTasks() { let r; try { r = await api.pageTasks(); } catch (e) { r = []; } const sig = JSON.stringify(r); if (dead || sig === ptSig) return; ptSig = sig; pageTasks = r; render(); }
   const off = cx.on((w) => { if (w === "todos" || w === "pages") { if (!dead) requestAnimationFrame(render); } });
   cx.refreshTodos().then(() => { render(); loadPageTasks(); });
   render();

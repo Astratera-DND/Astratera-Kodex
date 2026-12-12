@@ -117,7 +117,7 @@ class Workspace {
   /** Files were changed behind our back (sync): forget every cache and rebuild the index from the page files. */
   reloadFromDisk() {
     for (const k of Object.keys(this)) if (k.startsWith("_")) this[k] = k === "_text" ? new Map() : null;
-    for (const f of ["index.json", "index.version"]) { try { fs.unlinkSync(this.p(f)); } catch (e) { /* none */ } }
+    for (const f of ["index.json", "index.version", "index.dirty"]) { try { fs.unlinkSync(this.p(f)); } catch (e) { /* none */ } }
     this.index(); // rebuilds and writes index.json
   }
 
@@ -140,7 +140,7 @@ class Workspace {
     if (!this._index) {
       let list = readJson(this.p("index.json"), null);
       let ver = 0; try { ver = Number(fs.readFileSync(this.p("index.version"), "utf8")) || 0; } catch (e) { /* none */ }
-      if (!Array.isArray(list) || !list.length || ver !== INDEX_VERSION) { list = this._rebuildIndexList(); this._index = new Map(list.map((m) => [m.id, m])); if (list.length) this.flushIndex(); }
+      if (!Array.isArray(list) || !list.length || ver !== INDEX_VERSION || fs.existsSync(this.p("index.dirty"))) { list = this._rebuildIndexList(); this._index = new Map(list.map((m) => [m.id, m])); if (list.length) this.flushIndex(); }
       else this._index = new Map(list.map((m) => [m.id, m]));
     }
     return this._index;
@@ -153,7 +153,21 @@ class Workspace {
     return out;
   }
 
-  flushIndex() { writeAtomic(this.p("index.json"), JSON.stringify([...this.index().values()])); writeAtomic(this.p("index.version"), String(INDEX_VERSION)); }
+  flushIndex() {
+    if (this._flushT) { clearTimeout(this._flushT); this._flushT = null; } Workspace._open.delete(this);
+    writeAtomic(this.p("index.json"), JSON.stringify([...this.index().values()])); writeAtomic(this.p("index.version"), String(INDEX_VERSION));
+    try { fs.unlinkSync(this.p("index.dirty")); } catch (e) { /* none */ }
+  }
+  /** Writing the whole index after every single save is wasteful while someone types: a quiet moment later is enough (and at the latest when the program ends). */
+  flushIndexSoon(ms = 600) {
+    // the browser build (Kodex online) has no process exit to hook: there the index is written at once, as before
+    if (typeof process === "undefined" || typeof process.on !== "function" || typeof process.versions !== "object" || !process.versions.node) return this.flushIndex();
+    if (this._flushT) return;
+    try { fs.writeFileSync(this.p("index.dirty"), "1"); } catch (e) { /* the index is then only as fresh as the last full write */ } // a crash before the write below makes the next start rebuild the index
+    const t = setTimeout(() => { this._flushT = null; try { this.flushIndex(); } catch (e) { /* the next save tries again */ } }, ms); if (t.unref) t.unref(); this._flushT = t;
+    if (!Workspace._exitHook) { Workspace._exitHook = true; process.on("exit", () => { for (const w of Workspace._open) { try { if (w._flushT) w.flushIndex(); } catch (e) { /* ignore */ } } }); }
+    Workspace._open.add(this);
+  }
 
   // ---- ideas inbox: ideas.json = [{ id, text, doc, kind, group, source:{pageId,quote}|null, pageId|null, createdAt, updatedAt, done, doneAt }]. pageId null = the global inbox.
   // `doc` is rich text (the same ProseMirror JSON as a page); `text` is its plain-text form (search, copy, old clients).
@@ -169,7 +183,10 @@ class Workspace {
   }
   deleteDcCheck(id) { const list = this.dcChecks(); const i = list.findIndex((c) => c.id === id); if (i < 0) return false; list.splice(i, 1); this._saveDcc(); return true; }
   /** Pages that show each check: { checkId: [{ id, title }] } (a scan of all pages). */
-  dcCheckUsage() {
+  /** Results that are worked out from every page (checkbox lists, culture sections, DC check usage …) are kept until some page changes. */
+  _memoPages(key, fn) { if (!this._memo) this._memo = new Map(); const hit = this._memo.get(key); if (hit) return hit.v; const v = fn(); this._memo.set(key, { v }); return v; }
+  dcCheckUsage() { return this._memoPages("dcUsage", () => this._dcCheckUsage()); }
+  _dcCheckUsage() {
     const out = {}; for (const m of this.listPages()) { const pg = this.getPage(m.id); if (!pg || !pg.doc) continue; for (const id of DC.checkIdsIn(pg.doc)) (out[id] = out[id] || []).push({ id: m.id, title: m.title }); }
     return out;
   }
@@ -230,13 +247,14 @@ class Workspace {
   loreEntries() { if (!this._lore) { const l = readJson(this.p("lore.json"), {}); this._lore = (Array.isArray(l.entries) ? l.entries : []).filter((e) => e && e.id).map(LORE.normalizeEntry); } return this._lore; }
   _saveLore() { writeAtomic(this.p("lore.json"), JSON.stringify({ version: 1, entries: this._lore }, null, 1)); }
   /** Everything the Lore page shows: marked entries + the Culture sections of all pages (each with its page's title and type). */
-  loreData() {
+  loreData() { return { entries: this.loreEntries(), sections: this._memoPages("loreSections", () => this._loreSections()) }; }
+  _loreSections() {
     const sections = [];
     for (const m of this.listPages()) {
       const pg = this.getPage(m.id); if (!pg || !pg.doc) continue;
       for (const s of LORE.cultureSections(pg.doc)) sections.push({ id: `sec:${m.id}:${s.n}`, title: s.title, text: s.text, doc: s.doc, page: m.id });
     }
-    return { entries: this.loreEntries(), sections };
+    return sections;
   }
   addLore(raw = {}) {
     const now = new Date().toISOString(); const page = raw.page && this._validId(raw.page) ? String(raw.page) : null;
@@ -275,7 +293,8 @@ class Workspace {
   /** Apply a list of operations (src/todos.js applyOps) and save once. Returns the whole document. */
   todoOps(ops) { const d = this.todos(); TODO.applyOps(d, Array.isArray(ops) ? ops : []); this._saveTodos(); return d; }
   /** The to-do checkboxes written in pages: [{ id, title, tasks: [{ key, text, checked }] }] (only pages that have any). */
-  pageTasks() {
+  pageTasks() { return this._memoPages("pageTasks", () => this._pageTasks()); }
+  _pageTasks() {
     const out = []; for (const m of this.listPages()) { if (m.kind === "database") continue; const pg = this.getPage(m.id); if (!pg) continue; const tasks = TODO.pageTasks(pg.doc); if (tasks.length) out.push({ id: m.id, title: m.title || "Untitled", type: m.type, tasks }); }
     return out;
   }
@@ -336,13 +355,33 @@ class Workspace {
       let tls = (Array.isArray(d.timelines) ? d.timelines : []).map((t, i) => TL.normalizeTimeline(t, "timeline-" + (i + 1)));
       if (!raw) tls = TL.defaultTimelines(); // only a brand new workspace starts with the two examples; every timeline can be deleted afterwards
       const events = (Array.isArray(d.events) ? d.events : []).filter((e) => e && e.id).map((e) => TL.normalizeEvent(e, tls));
-      this._timeline = { timelines: tls, events, players: TL.normalizePlayers(d.players) };
+      // events taken off the timeline but still shown on pages (a page keeps its copy): { …event, off: { name, when } }
+      const detached = (Array.isArray(d.detached) ? d.detached : []).filter((e) => e && e.id && !events.some((x) => x.id === e.id)).map((e) => ({ ...TL.normalizeEvent(e, tls), off: { name: String((e.off && e.off.name) || "").slice(0, 120), when: String((e.off && e.off.when) || "").slice(0, 160) } }));
+      this._timeline = { timelines: tls, events, detached, players: TL.normalizePlayers(d.players) };
     }
     return this._timeline;
   }
   _saveTl() { this._text.clear(); const f = this.p("timelines.json"); if (fs.existsSync(f)) this._snapshot("timelines", f, { everyMs: 2 * 60 * 1000, keep: 30 }); writeAtomic(f, JSON.stringify({ version: 1, ...this._timeline }, null, 1)); }
   /** Everything the UI needs; `linked` = pages the event is tied to (picked ones + @mentions in its text). */
-  timelineData() { const { timelines, events, players } = this._tl(); return { timelines, players, events: events.map((e) => ({ ...e, linked: [...new Set([...e.pages, ...TL.mentionsOf(e.doc)])] })) }; }
+  timelineData() {
+    const { timelines, events, players } = this._tl(); this._gcDetached(); const detached = this._tl().detached; const link = (e) => ({ ...e, linked: [...new Set([...e.pages, ...TL.mentionsOf(e.doc)])] });
+    return { timelines, players, events: events.map(link), detached: detached.map(link) };
+  }
+  /** Pages that show this event: a timelineEvent block in their text, or the event names them (`pages`). -> [{ id, title }] */
+  copiesOf(id) {
+    const d = this._tl(); const ev = d.events.find((e) => e.id === id) || d.detached.find((e) => e.id === id); const out = new Map(); const idx = this.index();
+    for (const pid of (ev && ev.pages) || []) { const m = idx.get(pid); if (m) out.set(pid, { id: pid, title: m.title || "Untitled" }); }
+    for (const [pid, m] of idx) {
+      if (out.has(pid)) continue; let raw; try { raw = fs.readFileSync(this.p("pages", pid + ".json"), "utf8"); } catch (e) { continue; } if (!raw.includes(id)) continue;
+      let pg; try { pg = JSON.parse(raw); } catch (e) { continue; } if (TL.eventBlocksOf(pg.doc).includes(id)) out.set(pid, { id: pid, title: m.title || "Untitled" });
+    }
+    return [...out.values()];
+  }
+  /** Once per run: events that were taken off the timeline and are not shown anywhere any more can go (nobody can reach them). */
+  _gcDetached() {
+    if (this._gcDone) return; this._gcDone = true; const d = this._tl(); if (!d.detached.length) return;
+    const keep = d.detached.filter((e) => this.copiesOf(e.id).length); if (keep.length !== d.detached.length) { d.detached = keep; this._saveTl(); }
+  }
   /** The players that player-related events can name (each with a colour). Removed players are dropped from the events. */
   savePlayers(list) {
     const d = this._tl(); d.players = TL.normalizePlayers(list); const ids = new Set(d.players.map((p) => p.id));
@@ -357,17 +396,46 @@ class Workspace {
     this._cleanAfter(ev, d); d.events.push(ev); this._fixOrder(ev.timeline); this._saveTl(); return this.timelineData().events.find((e) => e.id === ev.id);
   }
   updateEvent(id, patch = {}) {
-    const d = this._tl(); const old = d.events.find((e) => e.id === id); if (!old) return null;
+    const d = this._tl(); const old = d.events.find((e) => e.id === id);
+    if (!old) { // an event that only lives on pages: same edits, it just stays off the timeline
+      const j = d.detached.findIndex((e) => e.id === id); if (j < 0) return null; const o2 = d.detached[j]; const m2 = { ...o2, ...patch, id }; if ("doc" in patch || "text" in patch) Object.assign(m2, this._eventContent({ ...o2, ...patch }));
+      d.detached[j] = { ...TL.normalizeEvent({ ...m2, createdAt: o2.createdAt, updatedAt: new Date().toISOString() }, d.timelines), off: o2.off }; this._saveTl(); return this.timelineData().detached.find((e) => e.id === id);
+    }
     const merged = { ...old, ...patch, id }; if ("doc" in patch || "text" in patch) Object.assign(merged, this._eventContent({ ...old, ...patch }));
     const ev = TL.normalizeEvent({ ...merged, createdAt: old.createdAt, updatedAt: new Date().toISOString() }, d.timelines);
     this._cleanAfter(ev, d); d.events[d.events.indexOf(old)] = ev; this._fixOrder(ev.timeline); this._saveTl(); return this.timelineData().events.find((e) => e.id === id);
   }
   /** `after` ("starts when that event ends") must name another event of the same timeline. */
   _cleanAfter(ev, d) { if (ev.after && (ev.after === ev.id || !d.events.some((e) => e.id === ev.after && e.timeline === ev.timeline))) ev.after = null; if (!ev.after) ev.afterAt = null; }
-  /** Deletes an event and returns it (the client offers Undo by adding it back with the same id). */
-  deleteEvent(id) {
-    const d = this._tl(); const i = d.events.findIndex((e) => e.id === id); if (i < 0) return null;
-    const [ev] = d.events.splice(i, 1); for (const t of d.timelines) if (t.current === id) { t.current = null; t.currentDay = null; } for (const e of d.events) if (e.after === id) { e.after = null; e.afterAt = null; } this._saveTl(); return ev;
+  /** Deletes an event completely and returns it. */
+  deleteEvent(id) { const r = this.removeEvent(id, { mode: "all" }); return r ? r.event : null; }
+  /**
+   * Removes an event. mode "timeline": it leaves the timeline, but when pages show it (a block or a link) it lives on there ("detached");
+   * mode "all": it is gone everywhere. -> { event, detached (now only on pages), copies [{id,title}], restore } | null. `restore` + `event` are what `restoreEvent` needs.
+   */
+  removeEvent(id, { mode = "all" } = {}) {
+    const d = this._tl(); const i = d.events.findIndex((e) => e.id === id); const j = i < 0 ? d.detached.findIndex((e) => e.id === id) : -1; if (i < 0 && j < 0) return null;
+    const copies = this.copiesOf(id);
+    if (i < 0) { const [ev] = d.detached.splice(j, 1); this._saveTl(); return { event: ev, detached: false, wasDetached: true, off: ev.off, copies, restore: null }; }
+    const ev = d.events[i]; const tl = d.timelines.find((t) => t.id === ev.timeline); const off = { name: tl ? tl.name : "", when: tl ? TL.fmtRange(tl, ev, d.events.filter((e) => e.timeline === tl.id)) : "" };
+    d.events.splice(i, 1); const restore = { current: null, after: [] };
+    for (const t of d.timelines) if (t.current === id) { restore.current = { timeline: t.id, currentDay: t.currentDay == null ? null : t.currentDay }; t.current = null; t.currentDay = null; }
+    for (const e of d.events) if (e.after === id) { restore.after.push({ id: e.id, after: e.after, afterAt: e.afterAt || null }); e.after = null; e.afterAt = null; }
+    const keep = mode === "timeline" && copies.length > 0; if (keep) d.detached.push({ ...ev, off });
+    this._saveTl(); return { event: ev, detached: keep, copies, off, restore };
+  }
+  /** Undo of removeEvent (also puts a detached event back on its timeline: `{ event: { id } }`). */
+  restoreEvent(raw = {}) {
+    const d = this._tl(); const src = raw.event; if (!src || !src.id) return null; const id = src.id;
+    const cur = d.events.find((e) => e.id === id); if (cur) return this.timelineData().events.find((e) => e.id === id);
+    const j = d.detached.findIndex((e) => e.id === id); let ev;
+    if (j >= 0) { const { off, ...rest } = d.detached.splice(j, 1)[0]; ev = TL.normalizeEvent(rest, d.timelines); }
+    else if (raw.detached) { d.detached.push({ ...TL.normalizeEvent({ ...src }, d.timelines), off: { name: String((raw.off && raw.off.name) || ""), when: String((raw.off && raw.off.when) || "") } }); this._saveTl(); return this.timelineData().detached.find((e) => e.id === id); }
+    else ev = TL.normalizeEvent({ ...src }, d.timelines);
+    this._cleanAfter(ev, d); d.events.push(ev); const rs = raw.restore || {};
+    if (rs.current && rs.current.timeline) { const t = d.timelines.find((x) => x.id === rs.current.timeline); if (t && ev.timeline === t.id && !t.current) { t.current = id; t.currentDay = rs.current.currentDay == null ? null : rs.current.currentDay; } }
+    for (const a of rs.after || []) { const e = d.events.find((x) => x.id === a.id); if (e && !e.after && a.after === id) { e.after = id; e.afterAt = a.afterAt || null; } }
+    this._fixOrder(ev.timeline); this._saveTl(); return this.timelineData().events.find((e) => e.id === id);
   }
   /** Equal steps only make sense when the values stay apart: renumber an ordinal timeline whose insertions squeezed together. */
   _fixOrder(tlId) {
@@ -413,9 +481,9 @@ class Workspace {
     writeAtomic(file, JSON.stringify(page));
     const was = this.index().get(page.id);
     this.index().set(page.id, toMeta(page));
-    this._text.delete(page.id);
+    this._text.delete(page.id); this._memo = null;
     if (was && was.title !== page.title && (page.type === "folk" || page.type === "monster")) this._text.clear(); // pages that name this one as their Race carry its title in their search text
-    if (flush) this.flushIndex();
+    if (flush) this.flushIndexSoon();
     try { this._syncLinks(page); } catch (e) { /* a broken link must never stop a save */ }
     return page;
   }
@@ -504,7 +572,7 @@ class Workspace {
       const file = this.p("pages", x + ".json"); const pg = readJson(file, null); if (!pg) continue;
       pg.trashedAt = now; pg.trashRoot = id;
       writeAtomic(this.p("trash", x + ".json"), JSON.stringify(pg)); fs.unlinkSync(file);
-      this.index().delete(x); this._text.delete(x);
+      this.index().delete(x); this._text.delete(x); this._memo = null;
     }
     let moved = 0; for (const i of this.ideas()) if (set.has(i.pageId)) { i.pageId = null; moved++; } if (moved) this._saveIdeas();
     this.flushIndex();
@@ -613,7 +681,7 @@ class Workspace {
   textOf(id, docText) {
     if (!this._text.has(id)) {
       const pg = this.getPage(id);
-      const evText = pg ? TL.eventBlocksOf(pg.doc).map((eid) => { const e = this._tl().events.find((x) => x.id === eid); return e ? e.title + "\n" + e.text : ""; }).join("\n") : ""; // events written into the page as blocks
+      const evText = pg ? TL.eventBlocksOf(pg.doc).map((eid) => { const e = this._tl().events.find((x) => x.id === eid) || this._tl().detached.find((x) => x.id === eid); return e ? e.title + "\n" + e.text : ""; }).join("\n") : ""; // events written into the page as blocks
       // the profile fields count as text too: the race (a Folk / Monster page, by its current title) and the properties (Age, …)
       const idx = pg ? this.index() : null; const race = pg ? (pg.relations || []).filter((r) => r.name === "Race").map((r) => "Race: " + ((idx.get(r.id) || {}).title || r.title || "")).join("\n") : "";
       const props = pg ? (pg.props || []).map((x) => { const v = Array.isArray(x.value) ? x.value.join(", ") : x.value == null ? "" : String(x.value); return v ? x.name + ": " + v : ""; }).filter(Boolean).join("\n") : "";
@@ -623,4 +691,5 @@ class Workspace {
   }
 }
 
+Workspace._open = new Set(); // workspaces with an index write waiting
 module.exports = { Workspace, writeAtomic, readJson, toMeta };

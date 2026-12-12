@@ -217,7 +217,8 @@ const Indent = Extension.create({
       // live link to a timeline event / culture lore entry (src/xlink.js): the marked blocks of a section are the source of that entry
       xlink: { default: null, parseHTML: (el) => el.getAttribute("data-xlink") || null, renderHTML: (a) => (a.xlink ? { "data-xlink": a.xlink } : {}) },
       // stable id of a block somebody linked to ("Copy link to block"): only linked blocks have one, it travels with the block when it is moved or turned, and a link finds the block by it, never by position
-      bid: { default: null, parseHTML: (el) => el.getAttribute("data-bid") || null, renderHTML: (a) => (a.bid ? { "data-bid": a.bid } : {}) },
+      // keepOnSplit false: pressing Enter in the middle of a block must not give both halves the same id
+      bid: { default: null, keepOnSplit: false, parseHTML: (el) => el.getAttribute("data-bid") || null, renderHTML: (a) => (a.bid ? { "data-bid": a.bid } : {}) },
     } }];
   },
   addProseMirrorPlugins() {
@@ -246,6 +247,8 @@ const ItemStyle = Extension.create({
   addGlobalAttributes() {
     return [{ types: ["listItem", "taskItem"], attributes: {
       level: { default: 0, keepOnSplit: false, parseHTML: (el) => Number(el.getAttribute("data-level") || 0), renderHTML: (a) => (a.level ? { "data-level": a.level } : {}) },
+      // list items can be the spot "Push to Kodex" (Kurator) inserts after, so they carry a block id too (see src/pageBlocks.js)
+      bid: { default: null, keepOnSplit: false, parseHTML: (el) => el.getAttribute("data-bid") || null, renderHTML: (a) => (a.bid ? { "data-bid": a.bid } : {}) },
     } }];
   },
 });

@@ -11,7 +11,7 @@ const { merge3 } = require("./merge3");
 const DD = require("./docDiff");
 
 const ROOT_FILES = ["codex.json", "names.json", "ideas.json", "timelines.json", "dcchecks.json", "lore.json", "todos.json"];
-const DERIVED = ["index.json", "index.version"];
+const DERIVED = ["index.json", "index.version", "index.dirty"];
 const DIRS = ["pages", "synced", "trash", "assets"];
 const OK_EXT = new Set(["json", "png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "mp3", "ogg", "wav", "m4a", "flac", "mp4", "webm", "pdf", "txt", "md"]); // what the server accepts
 const CHUNK = 3 * 1024 * 1024;
@@ -51,6 +51,28 @@ class Sync {
     return { files, skipped };
   }
 
+  /**
+   * Same result as scanLocal(), but through the asynchronous file functions (the program stays responsive while hundreds of files are looked at)
+   * and with the hash of an unchanged text file (same size and modification time) remembered, so a check only reads what changed.
+   */
+  async scanLocalAsync() {
+    const fsp = fs.promises; const cache = this._hc || (this._hc = new Map()); const jobs = [...ROOT_FILES];
+    for (const d of DIRS) { let list = []; try { list = await fsp.readdir(path.join(this.dir, d)); } catch (e) { continue; } for (const n of list) if (n[0] !== "." && !/\.(tmp|part)$/.test(n)) jobs.push(d + "/" + n); }
+    const res = new Array(jobs.length); let next = 0;
+    const worker = async () => {
+      while (next < jobs.length) {
+        const k = next++; const rel = jobs[k]; const f = this._abs(rel); let st; try { st = await fsp.stat(f); } catch (e) { continue; } if (!st.isFile()) continue;
+        const ext = path.extname(rel).slice(1).toLowerCase(); if (ext && !OK_EXT.has(ext)) { res[k] = "skip"; continue; }
+        if (isAsset(rel)) { res[k] = { h: "s" + st.size, z: st.size }; continue; }
+        const c = cache.get(rel); if (c && c.m === st.mtimeMs && c.z === st.size) { res[k] = { h: c.h, z: st.size }; continue; }
+        let buf; try { buf = await fsp.readFile(f); } catch (e) { continue; } const h = sha1(buf); cache.set(rel, { m: st.mtimeMs, z: st.size, h }); res[k] = { h, z: st.size };
+      }
+    };
+    await Promise.all(Array.from({ length: 16 }, worker));
+    const files = {}; let skipped = 0; res.forEach((r, k) => { if (r === "skip") skipped++; else if (r) files[jobs[k]] = r; });
+    return { files, skipped };
+  }
+
   // ------------------------------------------------------------------ the server
   _url(op, params = {}) {
     const c = this.config(); if (!c || !c.url) throw new SyncError("Sync is not set up yet", "config");
@@ -84,7 +106,7 @@ class Sync {
   // ------------------------------------------------------------------ planning
   /** Compare local, server and last-synced state. Returns { actions, counts, bytes, skipped, inSync } without changing anything. */
   async plan() {
-    const local = this.scanLocal(); const remote = await this.remoteManifest(); const base = this.state().files;
+    const local = await this.scanLocalAsync(); const remote = await this.remoteManifest(); const base = this.state().files;
     const actions = []; const paths = new Set([...Object.keys(local.files), ...Object.keys(remote.files), ...Object.keys(base)]);
     for (const p of [...paths].sort()) {
       if (DERIVED.includes(p)) continue;
@@ -254,7 +276,7 @@ class Sync {
     }
     try { await this._rq("done"); } catch (e) { /* the revision bump is a courtesy */ }
     // new base = what both sides now agree on
-    const st = this.state(); const files = { ...st.files }; const local = this.scanLocal().files; const failed = new Set(res.errors.map((e) => e.path));
+    const st = this.state(); const files = { ...st.files }; const local = (await this.scanLocalAsync()).files; const failed = new Set(res.errors.map((e) => e.path));
     for (const p of new Set([...Object.keys(pl.local), ...Object.keys(pl.remote), ...Object.keys(files)])) {
       if (failed.has(p) || DERIVED.includes(p)) continue;
       const L = local[p] ? local[p].h : null; const R = p in finalRemote ? finalRemote[p] : (pl.remote[p] ? pl.remote[p].h : null);

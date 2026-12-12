@@ -115,7 +115,9 @@ let failed = 0; const check = (name, ok, extra) => { console.log((ok ? "  ok   "
   check("Esc closes the panel", await page.$eval("#peek", (n) => n.hidden));
   // --- other window writes -> poll/focus refresh
   await j("POST", "/api/ideas", { text: "From the capture window" });
-  await page.evaluate(() => window.dispatchEvent(new Event("focus"))); await page.waitForTimeout(500);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  // the refresh on focus waits a moment on purpose (so that waking from standby is gentle)
+  await page.waitForFunction(() => window.cx.ideas.some((i) => i.text === "From the capture window"), null, { timeout: 4000 }).catch(() => {});
   check("ideas written elsewhere show up (focus refresh)", await page.evaluate(() => window.cx.ideas.some((i) => i.text === "From the capture window")));
   // --- Inbox view
   await page.click("[data-nav=ideas]"); await page.waitForSelector(".cx-ideas-view, .cx-idea"); await page.waitForTimeout(300);

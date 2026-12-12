@@ -22,6 +22,8 @@ const CN = require("./concepts");
 const EXP = require("./export");
 const NL = require("./nameList");
 const KI = require("./kuratorImport");
+const PB = require("./pageBlocks");
+const { mdToBlocks } = require("./mdDoc");
 const LIVE = require("./live");
 const WSM = require("./workspaces");
 const APP_VERSION = (() => { try { return require("../package.json").version; } catch (e) { return null; } })();
@@ -53,6 +55,9 @@ function createServer({ workspaceDir, rendererDir, token = crypto.randomBytes(16
   const kuratorCfg = () => { const k = ws.settings().kurator || {}; return { inbox: typeof k.inbox === "string" ? k.inbox.trim() : "", mode: k.mode === "zip" ? "zip" : "folder", openUrl: typeof k.openUrl === "string" ? k.openUrl.trim() : "", returnInbox: typeof k.returnInbox === "string" ? k.returnInbox.trim() : "" }; };
   // ---- Kurator -> Kodex imports waiting for review (file, inbox folder or live push) and "open this page" requests from Kurator
   const imports = new Map(); const opens = []; let liveApi = null; let watchTimer = null;
+  // changes the live API made to pages (ids given out, blocks inserted): the open editors replay them (GET /api/live/events?since=N), so nothing they have typed is lost
+  const events = []; let eventSeq = 0; const inserted = new Map(); const INSERT_TTL = 10 * 60 * 1000;
+  function pushEvent(e) { events.push({ seq: ++eventSeq, at: Date.now(), ...e }); while (events.length > 200) events.shift(); if (onAttention && e.kind === "insert") { try { onAttention(); } catch (err) { /* no window */ } } }
   const applyEnv = () => ({ src: exportSource(), ws });
   function addPending(pkg, source) {
     const plan = KI.planImport(exportSource(), pkg); if (!plan.ok) throw Object.assign(new Error(plan.error), { status: 400 });
@@ -71,6 +76,30 @@ function createServer({ workspaceDir, rendererDir, token = crypto.randomBytes(16
       if (cur && cur.id === kid) return { id, kuratorId: kid, changed: false };
       pg.external = { ...(pg.external || {}), kurator: { ...(cur || {}), id: kid, campaignId: (b && b.campaignId) || null, campaignName: (b && b.campaignName) || null, linkedAt: new Date().toISOString() } }; ws.savePage(pg); invalidate();
       return { id, kuratorId: kid, changed: true };
+    },
+    // "Push to Kodex" from Kurator: the blocks of a page (stable ids) and "put these blocks after block X"
+    pageOutline: (pageId) => {
+      const pg = ws.getPage(pageId); if (!pg) throw Object.assign(new Error("no such page"), { status: 404, extra: { found: false } });
+      if (!pg.doc || !Array.isArray(pg.doc.content)) pg.doc = { type: "doc", content: [] };
+      const o = PB.outline(pg.doc, { nameOf: (id) => { const m = ws.index().get(String(id)); return m ? m.title || "" : ""; } });
+      if (o.assigned.length) { ws.savePage(pg); pushEvent({ kind: "bids", pageId, assigned: o.assigned }); } // ids are stored without touching updatedAt; an open editor gets them too
+      return { found: true, pageId, title: pg.title || "", blocks: o.blocks, truncated: o.truncated };
+    },
+    pageInsert: (pageId, b) => {
+      b = b || {}; const rid = typeof b.requestId === "string" ? b.requestId.slice(0, 80) : "";
+      const after = b.after == null ? "end" : b.after; const md = typeof b.markdown === "string" ? b.markdown : "";
+      if (typeof after !== "string" || !after.trim() || after.length > 80) throw Object.assign(new Error("\"after\" must be a block id, \"start\" or \"end\""), { status: 400 });
+      if (!md.trim()) throw Object.assign(new Error("markdown is empty"), { status: 400 });
+      const key = pageId + "|" + rid; const old = rid ? inserted.get(key) : null; if (old && Date.now() - old.at < INSERT_TTL) return old.result; // a retry of the same push: the first answer, nothing inserted twice
+      const pg = ws.getPage(pageId); if (!pg) throw Object.assign(new Error("no such page"), { status: 404, extra: { found: false } });
+      const blocks = mdToBlocks(md); if (!blocks.length) throw Object.assign(new Error("markdown is empty"), { status: 400 });
+      if (!pg.doc || !Array.isArray(pg.doc.content)) pg.doc = { type: "doc", content: [] };
+      const plan = PB.planInsert(pg.doc, after.trim(), blocks); // throws 409 when the block is gone: nothing was changed
+      PB.applyOps(pg.doc, plan.ops); pg.updatedAt = new Date().toISOString(); ws.savePage(pg); invalidate();
+      pushEvent({ kind: "insert", pageId, ops: plan.ops, assigned: plan.assigned, requestId: rid });
+      const result = { ok: true, inserted: plan.count, firstBlockId: plan.first, lastBlockId: plan.last };
+      if (rid) { inserted.set(key, { at: Date.now(), result }); for (const [k, v] of inserted) if (Date.now() - v.at > INSERT_TTL) inserted.delete(k); }
+      return result;
     },
     listPages: (o) => ({ workspace: ws.settings().name || path.basename(ws.dir), ...require("./pageList").listPages(ws.listPages(), o) }) };
   // an optional folder Kurator writes its packages into: <name>.json (or <name>/export.json) + an empty <name>.json.ready / <name>.ready
@@ -185,6 +214,7 @@ function createServer({ workspaceDir, rendererDir, token = crypto.randomBytes(16
         }
         // Kurator <-> Kodex: live link, push, packages waiting for review
         if (route === "kurator/live" && req.method === "GET") return json(res, 200, await liveInfo());
+        if (route === "live/events" && req.method === "GET") { const since = Number(url.searchParams.get("since")); return json(res, 200, { seq: eventSeq, events: Number.isFinite(since) && url.searchParams.has("since") ? events.filter((e) => e.seq > since) : [] }); }
         if (route === "kurator/pending" && req.method === "GET") return json(res, 200, { pending: [...imports.values()].filter((i) => i.status === "pending-review").map(importInfo), opens: opens.splice(0) });
         if (route === "kurator/import" && req.method === "POST") { try { return json(res, 200, addPending(JSON.parse((await body(req)).toString()), "file")); } catch (e) { return json(res, e.status || 400, { error: e.status ? e.message : "That is not a readable package file." }); } }
         if ((m = /^kurator\/import\/([\w-]+)(?:\/(plan|apply))?$/.exec(route))) {
@@ -267,6 +297,9 @@ function createServer({ workspaceDir, rendererDir, token = crypto.randomBytes(16
           if (req.method === "DELETE") { const r = ws.deleteTimeline(m[1]); return json(res, r.ok ? 200 : r.error === "built in" ? 409 : 404, r); }
         }
         if (route === "events" && req.method === "POST") return json(res, 200, ws.addEvent(JSON.parse((await body(req)).toString() || "{}")));
+        if (route === "events/restore" && req.method === "POST") { const e = ws.restoreEvent(JSON.parse((await body(req)).toString() || "{}")); return e ? json(res, 200, e) : json(res, 400, { error: "nothing to restore" }); }
+        if ((m = /^events\/([\w-]+)\/copies$/.exec(route)) && req.method === "GET") return json(res, 200, { pages: ws.copiesOf(m[1]) });
+        if ((m = /^events\/([\w-]+)\/remove$/.exec(route)) && req.method === "POST") { const b = JSON.parse((await body(req)).toString() || "{}"); const r = ws.removeEvent(m[1], { mode: b.mode === "timeline" ? "timeline" : "all" }); return r ? json(res, 200, r) : json(res, 404, { error: "no such event" }); }
         if ((m = /^events\/([\w-]+)$/.exec(route))) {
           if (req.method === "PUT") { const e = ws.updateEvent(m[1], JSON.parse((await body(req)).toString() || "{}")); return e ? json(res, 200, e) : json(res, 404, { error: "no such event" }); }
           if (req.method === "DELETE") { const e = ws.deleteEvent(m[1]); return e ? json(res, 200, e) : json(res, 404, { error: "no such event" }); }
@@ -395,6 +428,19 @@ function createServer({ workspaceDir, rendererDir, token = crypto.randomBytes(16
           if (!workspaceHost || !workspaceHost.importNotion) return json(res, 400, { error: "The Notion import is part of the desktop app (File › Import Notion export…)." });
           json(res, 202, { ok: true }); setTimeout(() => { Promise.resolve(workspaceHost.importNotion()).catch((e) => console.error("notion import failed", e)); }, 60); return;
         }
+        // window layouts of the desktop app (File › Window layouts): named snapshots of all windows + tabs; the host (Electron) captures, stores and brings them back
+        if (route === "layouts" && req.method === "GET") return json(res, 200, workspaceHost && workspaceHost.layouts ? { available: true, layouts: workspaceHost.layouts.list() } : { available: false, layouts: [] });
+        if ((m = /^layouts\/(save|rename|delete|load)$/.exec(route)) && req.method === "POST") {
+          const L = workspaceHost && workspaceHost.layouts; if (!L) return json(res, 400, { error: "Window layouts are part of the desktop app." });
+          const b = JSON.parse((await body(req)).toString() || "{}"); const act = m[1];
+          try {
+            if (act === "save") return json(res, 200, { ok: true, ...(await L.save(b.name)) });
+            if (act === "rename") { L.rename(String(b.id || ""), b.name); return json(res, 200, { ok: true }); }
+            if (act === "delete") { L.remove(String(b.id || "")); return json(res, 200, { ok: true }); }
+            if (!L.list().some((x) => x.id === b.id)) return json(res, 404, { error: "That layout is gone" });
+            json(res, 202, { ok: true }); setTimeout(() => { Promise.resolve(L.load(b.id)).catch((e) => console.error("loading a layout failed", e)); }, 60); return; // answers first: the window that asked is about to be closed
+          } catch (e) { return json(res, 400, { error: String((e && e.message) || e) }); }
+        }
         // global hotkeys of the desktop app (quick idea / quick to-do from anywhere) – the host (Electron) keeps them in its config file
         if (route === "hotkeys" && req.method === "GET") return json(res, 200, workspaceHost && workspaceHost.hotkeys ? { available: true, ...workspaceHost.hotkeys() } : { available: false });
         if (route === "hotkeys" && req.method === "POST") {
@@ -468,7 +514,7 @@ function createServer({ workspaceDir, rendererDir, token = crypto.randomBytes(16
     get live() { return liveApi; },
     listen: async (port = 0) => {
       const p = await new Promise((resolve, reject) => { const fail = (e) => reject(e); server.once("error", fail); server.listen(port, "127.0.0.1", () => { server.removeListener("error", fail); resolve(server.address().port); }); });
-      if (live) { try { liveApi = await LIVE.startLiveApi({ app: "kodex", version: APP_VERSION, getContext: () => ({ workspace: ws.settings().name || path.basename(ws.dir), workspaceDir: ws.dir }), handlers: liveHandlers, dir: endpointsDir }); } catch (e) { liveApi = null; } }
+      if (live) { try { liveApi = await LIVE.startLiveApi({ app: "kodex", version: APP_VERSION, features: ["page-outline", "page-insert"], getContext: () => ({ workspace: ws.settings().name || path.basename(ws.dir), workspaceDir: ws.dir }), handlers: liveHandlers, dir: endpointsDir }); } catch (e) { liveApi = null; } }
       watchTimer = setInterval(() => { try { scanInbox(); } catch (e) { /* ignore */ } }, 5000); if (watchTimer.unref) watchTimer.unref();
       return p;
     },

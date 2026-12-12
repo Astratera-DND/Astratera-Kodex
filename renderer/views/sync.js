@@ -55,7 +55,7 @@ export async function initSync(redraw) {
   try { const done = sessionStorage.getItem("codex.syncDone"); if (done) { sessionStorage.removeItem("codex.syncDone"); cx.toast(done, { ms: 6000 }); } } catch (e) { /* none */ }
   if (syncState.configured) {
     setTimeout(() => checkSync({ notify: true }), 2500);
-    let last = Date.now(); window.addEventListener("online", () => checkSync({ notify: true }));
+    let last = Date.now(); let onlineT = null; window.addEventListener("online", () => { clearTimeout(onlineT); onlineT = setTimeout(() => { if (!document.hidden) checkSync({ notify: true }); }, 6000); }); // after waking the computer the network needs a moment: not the first thing that happens
     window.addEventListener("focus", () => { if (Date.now() - last > 15 * 60 * 1000) { last = Date.now(); checkSync({ notify: true }); } });
   }
 }

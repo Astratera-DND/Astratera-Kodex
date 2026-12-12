@@ -164,9 +164,26 @@ function pickEventDialog(timelineId, { exclude = null, modes = [], title = "Choo
     document.body.appendChild(wrap); draw(); wrap.querySelector("input").focus();
   });
 }
+/**
+ * Deleting an event. Without `all` only the copy you are on goes: on the timeline it is taken off the timeline, and pages that show it keep their copy.
+ * `all` removes it everywhere. Says what will happen first; Ctrl+Z and the toast's Undo bring it back. Resolves true when something was removed.
+ */
+export async function deleteEventFlow(ev, { all = false } = {}) {
+  let copies = []; try { copies = (await api.eventCopies(ev.id)).pages || []; } catch (e) { copies = []; }
+  const offTl = !cx.tl.events.some((e) => e.id === ev.id); const names = copies.map((p) => `<b>${esc(p.title)}</b>`); const list = names.length > 6 ? names.slice(0, 6).join(", ") + ` and ${names.length - 6} more` : names.join(", ");
+  let mode = null;
+  if (!copies.length) { if (await confirmBox({ title: `Delete “${ev.title || "Untitled event"}”?`, body: "It is not shown anywhere else. You can undo this with Ctrl+Z right afterwards.", ok: "Delete", danger: true })) mode = "all"; }
+  else if (all || offTl) { if (await confirmBox({ title: `Delete all copies of “${ev.title || "Untitled event"}”?`, body: `It is removed ${offTl ? "from" : "from the timeline and from"} ${copies.length === 1 ? "this page" : "these pages"}: ${list}. A block that shows it stays behind as a small note you can remove. You can undo this with Ctrl+Z right afterwards.`, ok: "Delete all copies", danger: true })) mode = "all"; }
+  else mode = await askChoice({ title: `Remove “${ev.title || "Untitled event"}” from the timeline?`, body: `It stays on ${list}, with its text. You can undo this with Ctrl+Z right afterwards.<br><br><span class="cx-dim">“Delete all copies” removes it from ${copies.length === 1 ? "that page" : "those pages"} too.</span>`, choices: [{ label: "Remove from the timeline", value: "timeline", primary: true }, { label: "Delete all copies", value: "all", danger: true }] });
+  if (!mode) return false;
+  const r = await cx.removeEventCopy(ev.id, mode);
+  cx.toast(r.detached ? `Removed from the timeline – still on ${copies.length} page${copies.length === 1 ? "" : "s"}` : "Event deleted", { action: { label: "Undo", fn: () => cx.runUndo(r.entry) } });
+  return true;
+}
+
 export function openEventEditor(opts = {}) {
   return new Promise((resolve) => {
-    const existing = opts.id ? cx.tl.events.find((e) => e.id === opts.id) : null;
+    const existing = opts.id ? cx.eventById(opts.id) : null; const offTl = !!existing && !cx.tl.events.some((e) => e.id === existing.id); // offTl: only lives on pages
     const tls = cx.tl.timelines; if (!tls.length) return resolve(null);
     const tl0 = (existing && cx.timeline(existing.timeline)) || cx.timeline(opts.timelineId) || tls[0];
     const st = { timeline: tl0.id, track: (existing && existing.track) || opts.trackId || null, sub: (existing && existing.sub) || opts.subId || null, pages: [...((existing && existing.pages) || opts.pages || [])], kinds: [...((existing && existing.kinds) || opts.kinds || ["normal"])], color: (existing && existing.color) || null, players: [...((existing && existing.players) || [])], major: !!(existing && existing.major), days: dayState(existing || (opts.day != null ? { day: opts.day } : null)), kindsTouched: !!(existing || opts.kinds) };
@@ -179,8 +196,9 @@ export function openEventEditor(opts = {}) {
       <div class="cx-ev-time"></div>
       <div class="cx-ev-text"></div>
       <div class="cx-ev-pages"><span class="cx-dim">Linked pages</span><span class="cx-ev-chips"></span><button type="button" class="cx-btn cx-sb-mini" data-addpage>+ Link page</button></div>
-      <div class="cx-modal-actions">${existing ? `<button type="button" class="cx-btn cx-btn-danger-ghost" data-act="delete">Delete</button>` : ""}<span class="cx-spacer"></span><button type="button" class="cx-btn" data-act="cancel">Cancel</button><button type="submit" class="cx-btn cx-btn-primary">Save</button></div></form>`;
+      <div class="cx-modal-actions">${existing ? `<button type="button" class="cx-btn cx-btn-danger-ghost" data-act="delete" title="${opts.here ? "Only this copy: the event stays everywhere else" : offTl ? "It only lives on pages: this deletes it" : "Takes it off the timeline. Pages that show it keep their copy"}">${esc(opts.here ? opts.here.label : offTl ? "Delete" : "Delete")}</button><button type="button" class="cx-btn cx-btn-danger-ghost" data-act="deleteall" hidden title="The timeline and every page that shows it">Delete all copies</button>${offTl ? `<button type="button" class="cx-btn" data-act="putback">Put back on the timeline</button>` : ""}` : ""}<span class="cx-spacer"></span><button type="button" class="cx-btn" data-act="cancel">Cancel</button><button type="submit" class="cx-btn cx-btn-primary">Save</button></div></form>`;
     const f = wrap.querySelector("form"); const title = f.elements.title; title.value = existing ? existing.title : (opts.title || "");
+    if (offTl) { const n = document.createElement("div"); n.className = "cx-dim cx-ev-linknote"; n.textContent = `Not on a timeline any more${existing.off && existing.off.when ? " (it was " + existing.off.when + (existing.off.name ? " on “" + existing.off.name + "”" : "") + ")" : ""}. It stays on the pages that show it.`; title.after(n); }
     if (existing && existing.origin && existing.origin.link) { const n = document.createElement("div"); n.className = "cx-dim cx-ev-linknote"; n.textContent = `🔗 Linked to the text on “${(cx.pages.get(existing.origin.page) || {}).title || "its page"}” – when that text changes, title, time and text here follow it. Edit it there.`; title.after(n); }
     const tlSel = f.elements.timeline, trSel = f.elements.track, subSel = f.elements.sub, subBox = wrap.querySelector(".cx-ev-subf"), timeBox = wrap.querySelector(".cx-ev-time");
     tlSel.innerHTML = tls.map((t) => `<option value="${t.id}"${t.id === st.timeline ? " selected" : ""}>${esc(t.name)}</option>`).join("");
@@ -282,12 +300,14 @@ export function openEventEditor(opts = {}) {
     };
     wrap.querySelector("[data-addpage]").onclick = async () => { const id = await pickPage({ title: "Link a page to this event" }); if (id && !st.pages.includes(id)) { st.pages.push(id); drawChips(); } };
     wrap.querySelector("[data-act=cancel]").onclick = () => done(null);
-    const del = wrap.querySelector("[data-act=delete]");
+    const del = wrap.querySelector("[data-act=delete]"), delAll = wrap.querySelector("[data-act=deleteall]"), putBack = wrap.querySelector("[data-act=putback]");
     if (del) del.onclick = async () => {
-      if (!(await confirmBox({ title: `Delete “${existing.title}”?`, body: "The event is removed from the timeline. You can undo this right afterwards.", ok: "Delete", danger: true }))) return;
-      const gone = await cx.removeEvent(existing.id); done(null);
-      cx.toast("Event deleted", { action: { label: "Undo", fn: async () => { await cx.saveEvent({ ...gone, doc: gone.doc }); cx.toast("Restored"); } } });
+      if (opts.here) { done(null); await opts.here.fn(); return; } // "this copy" = the one on the page you came from
+      if (await deleteEventFlow(existing)) done(null);
     };
+    if (delAll) delAll.onclick = async () => { if (await deleteEventFlow(existing, { all: true })) done(null); };
+    if (putBack) putBack.onclick = async () => { await cx.putBackOnTimeline(existing.id); done(null); cx.toast("Put back on “" + ((cx.timeline(existing.timeline) || {}).name || "the timeline") + "”"); };
+    if (existing && delAll) api.eventCopies(existing.id).then((r) => { if ((r.pages || []).length && (opts.here || !offTl)) delAll.hidden = false; else if (opts.here) delAll.hidden = false; }).catch(() => { if (opts.here) delAll.hidden = false; });
     wrap.addEventListener("mousedown", (e) => { if (e.target === wrap) done(null); });
     // Escape / Ctrl+Enter work even when the focus has slipped out of the dialog (e.g. after a double click), but only for the topmost dialog
     const onKey = (e) => { if (document.querySelector(".cx-colorpop") || document.body.classList.contains("cx-picking")) return; const top = [...document.querySelectorAll(".cx-modal-wrap")].pop(); if (top !== wrap) return; if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(null); } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); f.requestSubmit(); } };
@@ -459,19 +479,25 @@ function openRangesDialog(tlId) {
 // ------------------------------------------------------------------------------------------------- the Timeline page
 const dayModes = (() => { try { return JSON.parse(lsGet("cx.tl.days") || "{}"); } catch (e) { return {}; } })(); // milestone timelines: true = to scale by days (default once days exist), false = equal steps in the order
 const dayModeOf = (id) => dayModes[id] !== false;
-let selectedTl = "campaign"; const zoomOf = {}; let modeChoice = null;
-const pinOf = {}; // timeline id -> the year the DM pinned with a click (history view)
+// the last state of the page (which timeline, Lanes / List, zoom, pins, scroll) is kept in localStorage, so a new window or a restart finds it again
+const jsonOf = (k) => { try { const o = JSON.parse(lsGet(k) || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch (e) { return {}; } };
+let selectedTl = lsGet("cx.tl.sel") || "campaign"; let modeChoice = ["lanes", "list"].includes(lsGet("cx.tl.mode")) ? lsGet("cx.tl.mode") : null;
+const zoomOf = jsonOf("cx.tl.zoom"); // key (timeline id, or id:d when drawn by days) -> pixels per unit; absent = fit
+const pinOf = jsonOf("cx.tl.pin"); // timeline id -> the year the DM pinned with a click (history view)
+const lastScroll = jsonOf("cx.tl.scroll"); // timeline id -> { left, top }
+const saveView = () => { lsSet("cx.tl.sel", selectedTl || ""); lsSet("cx.tl.mode", modeChoice || ""); const z = {}; for (const k of Object.keys(zoomOf)) if (Number.isFinite(zoomOf[k])) z[k] = zoomOf[k]; lsSet("cx.tl.zoom", JSON.stringify(z)); const pn = {}; for (const k of Object.keys(pinOf)) if (Number.isFinite(pinOf[k])) pn[k] = pinOf[k]; lsSet("cx.tl.pin", JSON.stringify(pn)); lsSet("cx.tl.scroll", JSON.stringify(lastScroll)); };
 const expanded = new Set((() => { try { return JSON.parse(lsGet("cx.tl.exp") || "[]"); } catch (e) { return []; } })()); // "<timeline>/<track>" rows whose long texts are shown in full
 const saveExpanded = () => lsSet("cx.tl.exp", JSON.stringify([...expanded]));
 const CAP_H = 230; // a card with text grows with its text up to this height; longer texts fade out (the arrow at the track name opens the whole row)
 let CARD_W = 176, ROW_H = 58; const PAD_L = 24, LABEL_W = 132, RANGE_H = 24;
 
-export function renderTimelineView(box, { timelineId = null } = {}) {
-  if (timelineId) selectedTl = timelineId;
+export function renderTimelineView(box, { timelineId = null, onSelect = null } = {}) {
+  if (timelineId) selectedTl = timelineId; // each tab keeps its own timeline: `onSelect` writes the choice into the tab's location (timeline:<id>)
+  let reported = null;
   let ctrlDown = false; const setCtrl = (on) => { ctrlDown = on; if (pane) pane.classList.toggle("is-ctrl", on); };
   const onCtrlKey = (e) => { if (e.key === "Control" || e.key === "Meta") setCtrl(e.type === "keydown"); }; const onCtrlOff = () => setCtrl(false);
   window.addEventListener("keydown", onCtrlKey); window.addEventListener("keyup", onCtrlKey); window.addEventListener("blur", onCtrlOff);
-  let dead = false, busy = false, scrollState = { left: 0, top: 0 }; let pane = null;
+  let dead = false, busy = false, scrollState = (selectedTl && lastScroll[selectedTl]) || { left: 0, top: 0 }; let pane = null;
   const ui = { hist: lsGet("cx.tl.hist") === "1", text: lsGet("cx.tl.text") === "1", panel: lsGet("cx.tl.panel") !== "0", edit: false, until: 12 };
   box.innerHTML = `<div class="cx-tlv"><div class="cx-tlv-head"></div><div class="cx-tlv-body"></div></div>`;
   const head = box.querySelector(".cx-tlv-head"), body = box.querySelector(".cx-tlv-body");
@@ -488,7 +514,7 @@ export function renderTimelineView(box, { timelineId = null } = {}) {
     const tls = cx.tl.timelines;
     if (!tls.length) { head.innerHTML = `<h1>🕰 Timeline</h1>`; body.innerHTML = `<div class="cx-trash-empty"><div class="cx-dim">${cx.tl.loaded ? "No timelines yet." : "Loading…"}</div><p><button type="button" class="cx-btn cx-btn-primary" data-new>+ New timeline</button></p></div>`; const b = body.querySelector("[data-new]"); if (b) b.onclick = newTimeline; return; }
     if (!cx.timeline(selectedTl)) selectedTl = tls[0].id;
-    const tl = cx.timeline(selectedTl); const allEv = cx.eventsOf(tl.id); const histN = allEv.filter(TL.isHistEntry).length; const events = allEv.filter((e) => ui.hist || !TL.isHistEntry(e)); const narrow = box.clientWidth < 720; const mode = modeChoice || (narrow ? "list" : "lanes");
+    const tl = cx.timeline(selectedTl); if (onSelect && reported !== tl.id) { reported = tl.id; onSelect(tl.id); } const allEv = cx.eventsOf(tl.id); const histN = allEv.filter(TL.isHistEntry).length; const events = allEv.filter((e) => ui.hist || !TL.isHistEntry(e)); const narrow = box.clientWidth < 720; const mode = modeChoice || (narrow ? "list" : "lanes");
     const ordinal = tl.scale === "ordinal"; const cur = ordinal && tl.current && events.find((e) => e.id === tl.current);
     head.innerHTML = `<h1>🕰 Timeline</h1><div class="cx-tlv-bar"><div class="cx-tlv-tabs">${tls.map((t) => `<button type="button" class="cx-tlv-tab${t.id === tl.id ? " is-on" : ""}" data-tl="${t.id}">${esc(t.name)}</button>`).join("")}<button type="button" class="cx-tlv-tab cx-tlv-plus" data-new title="New timeline">+</button></div><span class="cx-spacer"></span>
       ${mode === "lanes" && ordinal && TL.hasTimes(events) ? `<span class="cx-tlv-modes" title="Equal steps in the order of the milestones, or drawn to scale by days (like the history)"><button type="button" class="cx-tlv-tab${!dayModeOf(tl.id) ? " is-on" : ""}" data-scale="0">Order</button><button type="button" class="cx-tlv-tab${dayModeOf(tl.id) ? " is-on" : ""}" data-scale="1">Days</button></span>` : ""}
@@ -518,7 +544,9 @@ export function renderTimelineView(box, { timelineId = null } = {}) {
     body.innerHTML = `<div class="cx-tlv-pane"></div>${showPanel ? `<aside class="cx-tlv-side"></aside>` : ""}`; pane = body.querySelector(".cx-tlv-pane");
     if (mode === "list") drawList(tl, events); else drawLanes(tl, events);
     if (showPanel) drawSide(tl, events, body.querySelector(".cx-tlv-side"));
-    const sc = pane.querySelector(".cx-tl-scroll"); if (sc) { sc.scrollLeft = scrollState.left; sc.scrollTop = scrollState.top; }
+    const sc = pane.querySelector(".cx-tl-scroll");
+    if (sc) { sc.scrollLeft = scrollState.left; sc.scrollTop = scrollState.top; let st = 0; sc.addEventListener("scroll", () => { clearTimeout(st); st = setTimeout(() => { lastScroll[tl.id] = { left: Math.round(sc.scrollLeft), top: Math.round(sc.scrollTop) }; saveView(); }, 250); }, { passive: true }); }
+    saveView();
   };
 
   const setPlayhead = async (tl, evId) => { await api.timelineSave(tl.id, { current: evId }); await cx.refreshTimelines(); };
@@ -529,7 +557,7 @@ export function renderTimelineView(box, { timelineId = null } = {}) {
       ...(tl.scale === "ordinal" ? [{ label: "Move the playhead here", fn: () => setPlayhead(tl, ev.id) }] : []),
       { label: ev.read ? "Mark as not used yet" : "Mark as used at the table", fn: () => cx.saveEvent({ id: ev.id, read: !ev.read }) },
       { label: "Colour…", fn: async () => { const c = await pickColor({ getBoundingClientRect: () => ({ left: e.clientX, bottom: e.clientY }) }, ev.color, { allowReset: true }); if (c !== undefined) await cx.saveEvent({ id: ev.id, color: c || null }); } },
-      { label: "Delete…", fn: async () => { if (!(await confirmBox({ title: `Delete “${ev.title}”?`, body: "You can undo this right afterwards.", ok: "Delete", danger: true }))) return; const gone = await cx.removeEvent(ev.id); cx.toast("Event deleted", { action: { label: "Undo", fn: async () => { await cx.saveEvent(gone); cx.toast("Restored"); } } }); } }]);
+      { label: "Delete…", fn: () => deleteEventFlow(ev) }, { label: "Delete all copies…", fn: () => deleteEventFlow(ev, { all: true }) }]);
   };
 
   // ---- the "Today" side panel: what is in effect at the playhead ("Now") and what lies behind it – sorted by time (days when there are any), fading with age;
@@ -864,33 +892,34 @@ export function sortTimelineBlocks(editor) {
 export function mountTimelineEvent(dom, io) {
   dom.innerHTML = `<div class="cx-tle-head"><button type="button" class="cx-tle-when" data-a="edit" title="Change when this happened"></button><span class="cx-tle-kinds"></span><input class="cx-tle-title" placeholder="Event title" spellcheck="false"><span class="cx-tle-dots"></span><span class="cx-dim cx-tle-tl"></span><button type="button" class="cx-synced-btn" data-a="edit">Edit</button><button type="button" class="cx-synced-btn" data-a="more" title="More">⋯</button></div><div class="cx-tle-body"></div>`;
   const $ = (q) => dom.querySelector(q); const title = $(".cx-tle-title"); const body = $(".cx-tle-body"); let mini = null, lastDoc = ""; let timer = null, pendingDoc = null, titleTimer = null;
-  const id = () => io.attrs().eventId; const get = () => cx.tl.events.find((e) => e.id === id()) || null;
+  const id = () => io.attrs().eventId; const get = () => cx.eventById(id());
   const saveDoc = () => { timer = null; if (pendingDoc && get()) cx.saveEvent({ id: id(), doc: pendingDoc }); pendingDoc = null; };
   const saveTitle = () => { titleTimer = null; const ev = get(); if (ev && title.value.trim() !== (ev.title === "Untitled event" ? "" : ev.title)) cx.saveEvent({ id: id(), title: title.value.trim() }); };
   const draw = () => {
     const ev = get();
     if (!ev) {
       if (mini) { mini.destroy(); mini = null; }
-      dom.classList.add("is-missing"); dom.dataset.id = id();
-      dom.innerHTML = cx.tl.loaded === false || !cx.tl.loaded ? `<div class="cx-dim">Loading event …</div>` : `<div class="cx-tle-gone"><span>🕰 This event no longer exists in the timeline.</span>${io.editable() ? `<button type="button" class="cx-synced-btn" data-a="remove">Remove block</button>` : ""}</div>`;
-      const r = dom.querySelector('[data-a="remove"]'); if (r) r.onclick = () => io.remove(); return;
+      dom.className = "cx-tle is-missing"; dom.dataset.id = id(); // the head / body stay in the DOM (hidden), so the block comes back to life when the event does (Undo)
+      let g = dom.querySelector(".cx-tle-gone-wrap"); if (!g) { g = document.createElement("div"); g.className = "cx-tle-gone-wrap"; dom.appendChild(g); }
+      g.innerHTML = cx.tl.loaded === false || !cx.tl.loaded ? `<div class="cx-dim">Loading event …</div>` : `<div class="cx-tle-gone"><span>🕰 This event no longer exists in the timeline.</span>${io.editable() ? `<button type="button" class="cx-synced-btn" data-a="remove">Remove block</button>` : ""}</div>`;
+      const r = g.querySelector('[data-a="remove"]'); if (r) r.onclick = () => io.remove(); return;
     }
-    dom.classList.remove("is-missing"); dom.dataset.id = ev.id; const tl = cx.timeline(ev.timeline);
+    { const g = dom.querySelector(".cx-tle-gone-wrap"); if (g) g.remove(); } dom.classList.remove("is-missing"); dom.dataset.id = ev.id; const tl = cx.timeline(ev.timeline);
     dom.style.setProperty("--tc", tl ? evCss(tl, ev) : colorVar("gray"));
-    dom.className = "cx-tle" + kindClass(ev); dom.style.setProperty("--nb", playersOf(ev).length); $(".cx-tle-dots").innerHTML = playerDots(ev);
+    const offTl = !cx.tl.events.some((e) => e.id === ev.id); dom.className = "cx-tle" + kindClass(ev) + (offTl ? " is-off" : ""); dom.style.setProperty("--nb", playersOf(ev).length); $(".cx-tle-dots").innerHTML = playerDots(ev);
     dom.querySelectorAll(".cx-bands").forEach((n) => n.remove()); dom.insertAdjacentHTML("afterbegin", bandsHtml(ev));
-    $(".cx-tle-kinds").textContent = kindIcons(ev); $(".cx-tle-when").textContent = tl ? whenOf(tl, ev) : "?"; $(".cx-tle-tl").textContent = tl ? tl.name + (tl.tracks.length > 1 ? " · " + ((tl.tracks.find((t) => t.id === ev.track) || {}).name || "") : "") : "";
+    $(".cx-tle-kinds").textContent = kindIcons(ev); $(".cx-tle-when").textContent = offTl ? "Off the timeline" : tl ? whenOf(tl, ev) : "?"; $(".cx-tle-when").title = offTl ? `Taken off ${ev.off && ev.off.name ? "“" + ev.off.name + "”" : "the timeline"}${ev.off && ev.off.when ? " (was " + ev.off.when + ")" : ""}. This copy stays on the page.` : "Change when this happened"; $(".cx-tle-tl").textContent = offTl ? (ev.off && ev.off.when ? ev.off.when + (ev.off.name ? " · " + ev.off.name : "") : "") : tl ? tl.name + (tl.tracks.length > 1 ? " · " + ((tl.tracks.find((t) => t.id === ev.track) || {}).name || "") : "") : "";
     if (document.activeElement !== title) title.value = ev.title === "Untitled event" ? "" : ev.title;
     if (!mini) { mini = mountMiniEditor(body, { doc: ideaDoc({ doc: ev.doc, text: ev.text }), editable: io.editable(), placeholder: "Write what happened … (type @ to link a page)", onUpdate: (doc) => { lastDoc = JSON.stringify(doc); pendingDoc = doc; clearTimeout(timer); timer = setTimeout(saveDoc, 600); } }); lastDoc = JSON.stringify(mini.doc()); }
     else if (!mini.isFocused() && !pendingDoc) { const next = ideaDoc({ doc: ev.doc, text: ev.text }); if (JSON.stringify(next) !== lastDoc && JSON.stringify(ev.doc || null) !== lastDoc) { mini.editor.commands.setContent(next); lastDoc = JSON.stringify(mini.doc()); } }
   };
-  const edit = async () => { const ev = get(); if (ev) await openEventEditor({ id: ev.id }); };
+  const edit = async () => { const ev = get(); if (ev) await openEventEditor({ id: ev.id, here: io.editable() ? { label: "Remove from this page", fn: () => io.remove() } : undefined }); };
   dom.addEventListener("click", (e) => {
     const b = e.target.closest("[data-a]"); if (!b || !dom.contains(b)) return; const a = b.dataset.a; const ev = get(); if (!ev) return;
     if (a === "edit") edit();
-    else if (a === "more") { const r = b.getBoundingClientRect(); popMenu(r.left, r.bottom + 2, [{ head: "Timeline event" }, { label: "Edit time, type, colour …", fn: edit }, { label: "Show in the timeline", fn: () => cx.openPage("timeline:" + ev.timeline) },
-      ...(io.editable() ? [{ label: "Sort the events of this section by time", fn: () => io.sort() }, { label: "Remove this block (the event stays in the timeline)", fn: () => io.remove() },
-        { label: "Delete the event…", fn: async () => { if (!(await confirmBox({ title: `Delete “${ev.title}” from the timeline?`, body: "The block disappears from the page too. You can undo this right afterwards.", ok: "Delete", danger: true }))) return; const gone = await cx.removeEvent(ev.id); cx.toast("Event deleted", { action: { label: "Undo", fn: async () => { await cx.saveEvent(gone); cx.toast("Restored"); } } }); } }] : [])]); }
+    else if (a === "more") { const r = b.getBoundingClientRect(); popMenu(r.left, r.bottom + 2, [{ head: "Timeline event" }, { label: "Edit time, type, colour …", fn: edit }, ...(!cx.tl.events.some((e) => e.id === ev.id) ? [{ label: "Put back on the timeline", fn: async () => { await cx.putBackOnTimeline(ev.id); cx.toast("Put back on the timeline"); } }] : [{ label: "Show in the timeline", fn: () => cx.openPage("timeline:" + ev.timeline) }]),
+      ...(io.editable() ? [{ label: "Sort the events of this section by time", fn: () => io.sort() }, { label: "Remove this block (the event stays elsewhere)", fn: () => io.remove() },
+        { label: "Delete all copies…", fn: () => deleteEventFlow(ev, { all: true }) }] : [])]); }
   });
   title.oninput = () => { clearTimeout(titleTimer); titleTimer = setTimeout(saveTitle, 500); }; title.readOnly = !io.editable();
   title.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); saveTitle(); if (mini) mini.focus(); } };
@@ -904,13 +933,13 @@ export function mountTimelineBlock(dom, io) {
   const pageId = () => (cx.currentPageId && cx.currentPageId()) || null;
   const draw = () => {
     const a = io.attrs(); const tl = a.timelineId ? cx.timeline(a.timelineId) : null; const pid = pageId();
-    const list = pid ? TL.eventsForPage(cx.tl.events, pid, a.timelineId) : [];
+    const list = pid ? TL.eventsForPage([...cx.tl.events, ...(cx.tl.detached || [])], pid, a.timelineId) : [];
     dom.innerHTML = `<div class="cx-tlb-bar"><span class="cx-synced-tag">🕰</span><span class="cx-tlb-name">Events of this page</span><span class="cx-dim">show</span>${io.editable() ? `<select class="cx-tlb-sel" title="Only changes what is listed here – it does not change which timeline an event belongs to">${[["", "all timelines"], ...cx.tl.timelines.map((t) => [t.id, t.name])].map(([v, l]) => `<option value="${esc(v)}"${v === (a.timelineId || "") ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>` : `<span class="cx-dim">${esc(tl ? tl.name : "all timelines")}</span>`}<span class="cx-spacer"></span><button type="button" class="cx-synced-btn" data-a="open">Open timeline</button>${io.editable() ? `<button type="button" class="cx-synced-btn" data-a="add">+ Event</button>` : ""}</div>
-      <div class="cx-tlb-list">${list.map((ev) => { const t = cx.timeline(ev.timeline); return `<div class="cx-tlb-row" data-id="${ev.id}"><span class="cx-tl-bar" style="background:${colorVar(t ? evColor(t, ev) : "gray")}"></span><span class="cx-tl-when">${esc(t ? whenOf(t, ev) : "")}</span><span class="cx-tlb-title">${kindIcons(ev) ? kindIcons(ev) + " " : ""}${esc(ev.title)}</span><span class="cx-dim cx-tlb-tl">${esc(t ? t.name : "")}</span></div>`; }).join("") || `<div class="cx-dim cx-tlb-empty">${pid ? "No events are linked to this page yet." : "Save this page first."} Events show up here when they link to this page or @mention it.</div>`}</div>`;
+      <div class="cx-tlb-list">${list.map((ev) => { const t = cx.timeline(ev.timeline); return `<div class="cx-tlb-row" data-id="${ev.id}"><span class="cx-tl-bar" style="background:${colorVar(t ? evColor(t, ev) : "gray")}"></span><span class="cx-tl-when">${esc(!cx.tl.events.some((x) => x.id === ev.id) ? "Off the timeline" : t ? whenOf(t, ev) : "")}</span><span class="cx-tlb-title">${kindIcons(ev) ? kindIcons(ev) + " " : ""}${esc(ev.title)}</span><span class="cx-dim cx-tlb-tl">${esc(t ? t.name : "")}</span></div>`; }).join("") || `<div class="cx-dim cx-tlb-empty">${pid ? "No events are linked to this page yet." : "Save this page first."} Events show up here when they link to this page or @mention it.</div>`}</div>`;
     const sel = dom.querySelector(".cx-tlb-sel"); if (sel) sel.onchange = () => io.setAttrs({ timelineId: sel.value });
     dom.querySelector('[data-a="open"]').onclick = () => cx.openPage("timeline" + (a.timelineId ? ":" + a.timelineId : ""));
     const add = dom.querySelector('[data-a="add"]'); if (add) add.onclick = () => openEventEditor({ timelineId: a.timelineId || undefined, pages: pid ? [pid] : [] });
-    dom.querySelectorAll(".cx-tlb-row").forEach((r) => (r.onclick = () => openEventEditor({ id: r.dataset.id })));
+    dom.querySelectorAll(".cx-tlb-row").forEach((r) => (r.onclick = () => { const ev = cx.eventById(r.dataset.id); openEventEditor({ id: r.dataset.id, here: io.editable() && pid && ev && (ev.pages || []).includes(pid) ? { label: "Remove from this page", fn: async () => { await cx.saveEvent({ id: ev.id, pages: ev.pages.filter((x) => x !== pid) }); cx.toast("Removed from this page"); } } : undefined }); }));
   };
   draw(); const off = cx.on((w) => { if (w === "timeline" || w === "pages") draw(); }); cx.refreshTimelines();
   return { redraw: draw, destroy: off };

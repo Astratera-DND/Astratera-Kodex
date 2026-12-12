@@ -10,6 +10,7 @@ import { openEventEditor } from "./timeline.js";
 import * as CN from "../../src/concepts.js";
 import * as LORE from "../../src/lore.js";
 import { loreItems, loreLabel } from "./lore.js";
+import { openSettings } from "./settings.js";
 
 /** Concepts: pinned ones first, then every concept (no text: by category; with text: full-text hits). Each row says which category it is in. */
 async function conceptHits(q) {
@@ -37,6 +38,37 @@ function typeHits(q) {
   return Object.keys(TYPES).filter((k) => have.has(k) && !ENCOUNTER_TYPES.includes(k)).filter((k) => { const l = fold(TYPES[k].label); return l.includes(f) || l.includes(alt); })
     .sort((a, b) => { const A = fold(TYPES[a].label), B = fold(TYPES[b].label); return (A.startsWith(f) ? 0 : 1) - (B.startsWith(f) ? 0 : 1) || A.localeCompare(B); })
     .map((k) => ({ title: TYPES[k].label + (k === "concept" ? "s" : " pages"), snippet: "Overview of all " + TYPES[k].label.toLowerCase() + (k === "concept" ? "s" : " pages"), icon: ":tag:", badge: "Type", badgeColor: TYPES[k].color, id: k === "concept" ? "concepts" : "type:" + k }));
+}
+
+/** The pages of the sidebar, so Ctrl+K can go anywhere without the side panel (`id` = the route the sidebar opens; `action` = not a page). `kw` = other words that find it. */
+const NAV = [
+  { id: "home", title: "Home", icon: "🏠", snippet: "Start page, recent pages, tools", kw: "start dashboard recent tools" },
+  { id: "atlas", title: "Atlas", icon: "🪐", snippet: "Places and maps", kw: "map maps places locations world planets systems routes" },
+  { id: "timeline", title: "Timeline", icon: ":time-line:", snippet: "Campaign and history timelines, events", kw: "events history milestones campaign chronology playhead" },
+  { id: "lore", title: "Culture lore", icon: "📚", snippet: "Everything marked as lore, Culture sections", kw: "culture lore customs" },
+  { id: "concepts", title: "Concepts", icon: ":atom-2:", snippet: "Concepts viewer by category", kw: "concept ideas world building" },
+  { id: "todo", title: "To-do", icon: "☑️", snippet: "To-do lists, checkboxes in pages", kw: "todo to do tasks lists session prep inbox" },
+  { id: "ideas", title: "Ideas", icon: "💡", snippet: "Quick ideas, inbox, tags", kw: "idea inbox capture notes" },
+  { id: "names", title: "NPC names", icon: ":user:", snippet: "Name list, suggestions, folk", kw: "names name generator random" },
+  { id: "synced", title: "Synced blocks", icon: "🔗", snippet: "Shared blocks used on several pages", kw: "synced shared blocks" },
+  { id: "dcchecks", title: "DC checks", icon: ":d20:", snippet: "Library of DC checks", kw: "dc check checks skill difficulty" },
+  { id: "encounters:battle", title: "Battle", icon: "⚔", snippet: "Battles and combat runs", kw: "battles combat fight encounters" },
+  { id: "encounters:library", title: "Traveling · Library", icon: "🧭", snippet: "Travel encounters library", kw: "traveling travel encounters library" },
+  { id: "encounters:collections", title: "Collections", icon: ":route:", snippet: "Encounter collections and routes", kw: "encounter collections routes dice" },
+  { id: "trash", title: "Trash", icon: "🗑", snippet: "Deleted pages", kw: "deleted restore bin" },
+  { action: "settings", title: "Settings", icon: "⚙", snippet: "Shortcuts, sections, timeline, sync", kw: "preferences options shortcuts hotkeys sections" },
+];
+/** Sidebar pages whose name (or a related word) matches – every word typed has to occur. */
+function navHits(q) {
+  const words = fold(q).split(/\s+/).filter(Boolean); if (!words.length) return [];
+  const rows = [];
+  NAV.forEach((n, order) => {
+    const t = fold(n.title), all = t + " " + fold(n.kw || "");
+    if (!words.every((w) => all.includes(w))) return;
+    rows.push({ n, order, score: t === words.join(" ") ? 0 : t.startsWith(words[0]) ? 1 : words.every((w) => t.includes(w)) ? 2 : 3 });
+  });
+  rows.sort((a, b) => a.score - b.score || a.order - b.order);
+  return rows.map(({ n }) => ({ title: n.title, snippet: n.snippet, icon: n.icon, badge: "Go to", badgeColor: "blue", id: n.id, action: n.action }));
 }
 
 let overlay = null;
@@ -119,19 +151,20 @@ function todoHits(q, listId) {
 
 /** @param ctx { editor, page, todo } of the currently open page (all optional) */
 export function openSearch(ctx, start = "wide") {
-  if (overlay) { if (start === "page") overlay.goto("page"); else if (start === "concepts") overlay.altK(); else overlay.cycle(); return; } // Alt+K again: concepts <-> culture lore
+  if (overlay) { if (start === "events") overlay.altE(); else if (start === "page" && !ctx.timeline) overlay.goto("page"); else if (start === "concepts") overlay.altK(); else overlay.cycle(); return; } // Alt+K again: concepts <-> culture lore; Alt+E again: timeline events <-> everything
   const td = ctx.todo || null; // in the To-do view Ctrl+F searches the to-dos: first "this list", pressed again "all to-dos"
   const meta = ctx.pageId ? cx.pages.get(ctx.pageId) : null;
-  const scopes = [];
+  const scopes = []; const onTl = !!ctx.timeline; // on the Timeline page the search starts at its events (Ctrl+K and Ctrl+F); pressing again toggles to everything
+  if (onTl) scopes.push({ id: "events", label: "Timeline events" });
   if (td) { if (td.listName) scopes.push({ id: "tlist", label: "This list · " + td.listName }); scopes.push({ id: "tall", label: "All to-dos" }); }
   else if (ctx.editor) scopes.push({ id: "page", label: "This page" });
   if (meta && meta.type && meta.type !== "page") scopes.push({ id: "type", label: (TYPES[meta.type] || { label: meta.type }).label + " pages", type: meta.type });
   scopes.push({ id: "all", label: "Everything" });
   scopes.push({ id: "concepts", label: "Concepts" });
   scopes.push({ id: "lore", label: "Culture lore" });
-  scopes.push({ id: "events", label: "Timeline events" });
+  if (!onTl) scopes.push({ id: "events", label: "Timeline events" });
   const own = (x) => x.id === "page" || x.id === "tlist" || x.id === "tall"; // scopes of Ctrl+F; Ctrl+K starts at the wide ones
-  let si = start === "page" ? 0 : start === "concepts" || start === "lore" ? scopes.findIndex((x) => x.id === start) : scopes.findIndex((x) => !own(x)), items = [], idx = 0, seq = 0; if (si < 0) si = 0;
+  let si = start === "events" || (onTl && (start === "page" || start === "wide")) ? scopes.findIndex((x) => x.id === "events") : start === "page" ? 0 : start === "concepts" || start === "lore" ? scopes.findIndex((x) => x.id === start) : scopes.findIndex((x) => !own(x)), items = [], idx = 0, seq = 0; if (si < 0) si = 0;
 
   const wrap = document.createElement("div"); wrap.className = "cx-search-wrap";
   wrap.innerHTML = `<div class="cx-search"><div class="cx-search-top"><input class="cx-search-input" placeholder="Search…" autocomplete="off"/></div><div class="cx-search-scopes"></div><div class="cx-search-list"></div><div class="cx-search-foot">Ctrl+K again: next scope · Alt+K: concepts, again: lore · Ctrl+F: this page · ↑↓ select · Enter open (concepts, lore: side panel) · Ctrl+Enter new tab · Esc close</div></div>`;
@@ -164,7 +197,7 @@ export function openSearch(ctx, start = "wide") {
       else hits = [...cx.pages.values()].filter((p) => !s.type || p.type === s.type).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 15);
       if (my !== seq) return;
       items = hits.map((h) => { const t = TYPES[h.type] || TYPES.page; return { title: h.title || "Untitled", snippet: h.snippet, icon: h.icon || "📄", badge: t.label, badgeColor: t.color, id: h.id }; });
-      if (q && (s.id === "all" || s.id === "type")) items.unshift(...typeHits(q));
+      if (q && (s.id === "all" || s.id === "type")) { const ty = typeHits(q); const seen = new Set(ty.map((x) => x.id)); items.unshift(...ty, ...navHits(q).filter((x) => !x.id || !seen.has(x.id))); }
       if (q && s.id === "all") items.push(...eventHits(q, 8));
     }
     draw();
@@ -175,6 +208,7 @@ export function openSearch(ctx, start = "wide") {
     if (it.lore) { if (shift) cx.openPage("lore:" + it.id, { newTab }); else if (newTab) cx.openPage("lore:" + it.id, { newTab: true }); else cx.openPage("lore:" + it.id, { peek: true }); return; } // lore opens in the side panel, like a concept (Shift: the Lore page, Ctrl: new tab)
     if (it.concept) { if (shift) cx.openPage("concepts:" + (it.cat || ""), { newTab }); else if (newTab) cx.openPage(it.id, { newTab: true }); else cx.openPage(it.id, { peek: true }); return; } // a concept opens in the side panel: the page you are on stays where it is
     if (it.todoId) { close(); cx.revealTodo(it.todoId); return; }
+    if (it.action === "settings") { openSettings(); return; }
     if (it.eventId) { cx.openPage("timeline:" + it.timelineId, { newTab }); setTimeout(() => openEventEditor({ id: it.eventId }), 250); }
     else if (it.id) cx.openPage(it.id, { newTab }); else if (ctx.editor) jumpTo(ctx.editor, it.pos);
   };
@@ -187,6 +221,6 @@ export function openSearch(ctx, start = "wide") {
     else if (e.key === "Enter") { e.preventDefault(); pick(idx, e.ctrlKey || e.metaKey, e.shiftKey); }
     else if (e.key === "Tab") { e.preventDefault(); overlay.cycle(e.shiftKey ? -1 : 1); }
   });
-  overlay = { altK: () => { si = scopes.findIndex((x) => x.id === (scopes[si].id === "concepts" ? "lore" : "concepts")); run(); input.focus(); }, cycle: (d = 1) => { const side = (x) => x.id === "events" || x.id === "concepts" || x.id === "lore"; const ring = scopes.filter((x) => !side(x)); const cur = side(scopes[si]) ? ring.length - 1 : ring.findIndex((x) => x.id === scopes[si].id); si = scopes.indexOf(ring[(cur + d + ring.length) % ring.length]); run(); input.focus(); }, goto: (id) => { if (td && id === "page") { const cur = scopes[si].id; const nx = scopes.findIndex((x) => x.id === (cur === "tlist" ? "tall" : td.listName ? "tlist" : "tall")); si = nx >= 0 ? nx : 0; } else { const i = scopes.findIndex((x) => x.id === id); si = i >= 0 ? i : 0; } run(); input.focus(); } };
+  overlay = { altE: () => { si = scopes.findIndex((x) => x.id === (scopes[si].id === "events" ? "all" : "events")); run(); input.focus(); }, altK: () => { si = scopes.findIndex((x) => x.id === (scopes[si].id === "concepts" ? "lore" : "concepts")); run(); input.focus(); }, cycle: (d = 1) => { const side = (x) => x.id === "events" || x.id === "concepts" || x.id === "lore"; const ring = onTl ? scopes.filter((x) => x.id === "events" || x.id === "all") : scopes.filter((x) => !side(x)); const cur = (onTl ? !ring.includes(scopes[si]) : side(scopes[si])) ? ring.length - 1 : ring.findIndex((x) => x.id === scopes[si].id); si = scopes.indexOf(ring[(cur + d + ring.length) % ring.length]); run(); input.focus(); }, goto: (id) => { if (td && id === "page") { const cur = scopes[si].id; const nx = scopes.findIndex((x) => x.id === (cur === "tlist" ? "tall" : td.listName ? "tlist" : "tall")); si = nx >= 0 ? nx : 0; } else { const i = scopes.findIndex((x) => x.id === id); si = i >= 0 ? i : 0; } run(); input.focus(); } };
   run(); input.focus();
 }

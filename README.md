@@ -62,6 +62,10 @@ Give a page a place type (system, planet, city, location…) and it appears in t
 
 Keep a **campaign timeline** (what happened, session by session) and a **universe history** (what happened long before the party arrived – even "years ago" counts). Events can be linked to pages, grouped in lanes, and shown as a strip or a list.
 
+**Deleting an event – one copy or all copies:** an event can show up in several places: on the timeline, as a block on a page, and in the *Events of this page* list of the pages it is linked to. **Delete** only removes the copy you are on. On the timeline the event is taken off the timeline, and the pages that show it keep it (with its text; the block says *Off the timeline*, and its menu has **Put back on the timeline**). In a block's edit dialog Delete means *Remove from this page*. **Delete all copies** removes the event everywhere (the dialog and the right-click menu both have it, and the warning names the pages). Both are undone with **Ctrl+Z** (also the Undo button in the toast): the event comes back with its place, playhead and "after" links. Ctrl+Z inside a text still undoes your typing first.
+
+**Searching events:** **Alt+E** opens the search on *Timeline events* from anywhere (press again: everything). On the Timeline page **Ctrl+K and Ctrl+F start at the events**; pressing the key again shifts to everything.
+
 **Subtracks:** a track (lane) can have several rows of its own – *Tracks…* → **+ Subtrack**. A subtrack is just another row inside the same lane, in the order you give it, named as you like. By default it gets a random brighter or darker shade of the track colour (the ☀ slider changes it; the dot picks an own colour). Pick the row in the event editor ("Subtrack"), or in **Edit** mode drag a card onto the row. Works on the campaign and the history timeline. Removing a subtrack moves its events back to the main row.
 
 **Days on the milestone timeline:** milestones normally only keep their order. In the event editor you can also give a milestone a **start day, a length and/or an end day** (fill in any two, the third follows; a milestone with **only a length starts where the milestones before it end** – day 0 → "14 days" → the next one is at least day 14; "14", "2 weeks" or "36 h" all work). Day 0 is the beginning of the campaign. Nothing is required: milestones without days stay relative, and every track feeds the same calendar, so one timed track is enough. The axis shows the days under the milestone numbers (with the gap to the previous known end, e.g. *+4d*), cards show their days, and the **playhead shows the day it is at** – or the day it is *at least* (*Day 18+*) when the milestone has no time of its own – plus **days since the beginning** and **days since the last major event** (tick **Major event** on a milestone to restart that count). Click anywhere on the axis area to drop a **day sample** (a marker that tells the day there; × removes it). **Ctrl + mouse wheel** zooms around the sample, else around the playhead (history: around *Now*); the − / + buttons do the same. **Position → “After: …”** is a real link: the event starts when that event ends, also across tracks, and keeps doing so when you edit things – it no longer inserts a gap into the other tracks. The **Order | Days** switch in the header shows the milestones either in equal steps or **to scale** (width = days, like the history mode); milestones without days are estimated between the known ones (dashed). **Days view extras:** the playhead snaps to **whole days** (drop it anywhere on the axis; the Today panel follows the milestone running that day), and in **Edit** mode you can drag cards sideways (new start day, same length) or pull their edges (start / length) – they snap to the edges of other timed milestones. **Hold Ctrl** and the cursor becomes a **plus**: click in any track or subtrack row to create an event right there and open its editor. A track can be a **👥 player track** (Tracks… dialog): new events in it are marked as player related by default (change it per event if you like). **Keeping it tidy:** the **Rows** button shows / hides and folds tracks and subtracks (hidden rows also leave the **Today** panel; folded ones become a thin lane with small markers). The Today panel lists what is **running now** (bright) and what lies **behind** it (newest first, fading with age) – switch *By time / By track* and filter (*Now only, Players, Rumors, Unused, Newest per track*, or type). In the event editor you no longer scroll a huge menu: **Pick on the timeline** (click the event it should follow, then *starts when it ends / starts*) or **Choose from a list…**. Tracks and subtracks are ordered by **dragging** them in the Tracks… dialog. Colours: player-related events are orange, rumors magenta – both can be changed in the timeline settings (**Event colours**, applies to all timelines).
@@ -126,6 +130,17 @@ Little helpers keep it quick: a **This session** idea starts with the current se
 
 Keep lists of names per people or culture. When you need one in a hurry press **Alt+N** and pick – names you've used are marked as used so you don't hand out the same one twice.
 
+### Names that are easy to mix up
+
+The bigger the world, the easier it is to hand out *Sivren* and *Siren*, *Dagon*, *Dagan* and *Degan*, or *Commander Thorne* and *Commander Vorn* – and your players just look at you. Kodex compares the names of **NPCs, places (every kind), factions, folk, monsters and ships** with each other, offline and instantly:
+
+- **By spelling and by ear.** Titles (*Mr.*, *Commander* …) and place words (*Wake*, *Hold*, *Station* …) are set aside, plural and possessive *s* is ignored (*Mr. Virell* = *Virells Wake*). What is left is compared by spelling and by sound – English first, with a softer second reading for German pronunciation (*w* = *v*, *v* = *f*, *z* = *ts* …). Sounds that are easy to confuse count as nearly the same (*th/v/f*, *s/z*, *b/p*, *d/t*, *g/k*, *m/n*, blurred vowels). Two people of the same rank are more confusable, so that counts too.
+- **The hint at the top of the page.** Type a title for an NPC, place, faction, folk, monster or ship and a hint appears at the top of the page – *"Dagen" is easy to mix up with: Dagon (NPC, one letter apart) …*. It stays there while you keep typing and until you click **✕**; it only comes back for a name that was not in it. Click a name to look at that page in the side peek.
+- **The Home report.** *Name clashes* on Home lists every group of names that could be mixed up, worst first (same name, then very close). *Include weaker matches* adds names that only share a first name, an ending or a similar sound.
+- **Same place first.** Two similar names in the same place are far more confusing than two on different planets, so those groups come first and say where (*same place: Rust Gate*, *same area*, *same region*…). The *Same place first* chip on Home turns that off.
+- **This is fine.** Meant to be similar (a city and its twin)? **This is fine** stops the warning for that pair, **All of these are fine** for a whole group and **Mark all as fine** for everything on the report (one Undo button brings them back; the same *All fine* sits next to the hint at the top of a page); *Marked as fine* on Home brings it back. A district that carries the name of its city is never reported.
+- **On the NPC names page.** Free names that are close to a page or to another free name get a ⚠ (hover to see which). While you type or paste new names a warning shows *before* you add them – also for names that sound like each other in the same box. *Suggest names* leaves out anything too close to what you have, and **🎲 Random** in the Alt+N picker skips such names. Nothing is ever blocked.
+
 ## DC checks
 
 ![DC checks](docs/img/09-dc-checks.png)
@@ -182,9 +197,11 @@ Pin any list (typically "Session notes") and it sits in the top bar of every pag
 
 **Tabs and links.** **Middle-click** any link to open it in a new tab. Drag a tab out of the top bar to give it a window of its own (handy for a second screen); drag it onto another tab to reorder. When you quit Kodex with several windows open (**Ctrl+Q** / *File › Quit*), all of them come back next time, each with its own tabs. Type **`/new page`** in any page to create a sub page and drop a link to it right at the cursor.
 
+**Window layouts (desktop app).** Arrange your windows and tabs the way you like – say a Timeline in one window and an NPC in the other – and save it under **File › Window layouts › Save current layout…** (call it *Writing*, *Playing*, *Session 14*…). Make as many as you want. **File › Window layouts › Load layout…** (or **Ctrl+Alt+L**) opens a list you can search by layout name *or by anything that is open in it* (type `harbour` to find the layout that has the harbour page). Pick one and Kodex closes your current windows and opens the saved ones – the same tabs (with their back/forward history), the same sizes and places, maximised windows stay maximised, and a monitor that is no longer plugged in just moves its windows onto the screen you have. In the list you can also **Update** a layout with what is open now, **Rename** it or **Delete** it (only the saved arrangement goes – never a page). Layouts belong to the workspace and are kept on this computer; they are not part of the online package.
+
 **Images and blocks side by side.** Grab any block (or an image) by its grip next to it and drop it at the **left or right edge of another block** – a blue bar shows where it will go – and the two become columns. Beside an **image** the whole free space next to it counts, so you can drop text or another image anywhere to its right. Image files from your desktop work the same way. Drop between two blocks (the horizontal line) to reorder instead.
 
-**Search (Ctrl+K)** finds anything – pages, sections, to-dos, names, and the overview page of a type (type *npc* and *NPC pages* comes first) – as you type.
+**Search (Ctrl+K)** finds anything – pages, sections, to-dos, names, the overview page of a type (type *npc* and *NPC pages* comes first), and **every page of the sidebar** (*timeline*, *atlas*, *culture*, *concepts*, *to-do*, *ideas*, *names*, *battle*, *trash*, *settings* …, badge *Go to*) – as you type, so you can get anywhere without the side panel.
 
 ![Search](docs/img/16-search.png)
 
@@ -208,6 +225,7 @@ Everything is changeable in **Settings › Shortcuts** (**Ctrl+,**). Mac users: 
 |---|---|
 | **Ctrl+K** | Search everything |
 | **Ctrl+P** | Jump to a page by name |
+| **Alt+E** | Search timeline events (press again: everything) |
 | **Alt+K** | Search concepts – press again for Culture lore (Enter opens the result in the side panel) |
 | **Alt+I** | Quick idea |
 | **Alt+T** | Quick to-do |
@@ -217,6 +235,7 @@ Everything is changeable in **Settings › Shortcuts** (**Ctrl+,**). Mac users: 
 | **Alt+L** | Copy a link to a block (the line of the cursor is preselected) – paste it anywhere to get the link chip |
 | **Alt+←  /  Alt+→** | Back / forward |
 | **Ctrl+T / Ctrl+W** | New / close tab |
+| **Ctrl+Alt+L** | Load a window layout (desktop app) |
 
 In the desktop app, the quick-capture hotkeys also work while another program is in front. You can change those in the same Settings screen.
 
@@ -225,6 +244,8 @@ In the desktop app, the quick-capture hotkeys also work while another program is
 ## Working with Kurator
 
 On any page, **Export to Kurator…** sends it – with the sections you chose – to Astratera Kurator's session notes. DC checks and NPC dialog are shared the same way: a Dialog section on a place is handed over as the lines of its speaker plus a small marker where it sits in the text, and every speaker goes along even if you did not tick NPCs. Hidden sections never leave Kodex. (Battles, to-dos and ideas stay in Kodex.)
+
+**Push to Kodex.** In Kurator, *Push to Kodex* sends text (a scene summary, an NPC line, session notes) into a page of Kodex: pick the page and the block it should go after, and the text lands right there. Nothing that is already on the page is changed. If the page is open in Kodex the text appears at once and Ctrl+Z takes it away again; if Kodex has the page closed, the file is written. Needs both tools running on the same computer.
 
 ## Kodex online (optional)
 
@@ -244,6 +265,7 @@ Kodex keeps an automatic **backup** of every page when it changes and a **trash*
 ## For the curious
 
 - Built with Electron and plain JavaScript; the campaign is JSON files in a folder. Nothing leaves your computer unless *you* use the online package.
+- Pages are written to disk the moment you stop typing; only the search index (`index.json`) is written about half a second later (and when you quit). If you sync the folder with Dropbox or Git, ignoring `index.json` is safe – Kodex rebuilds it.
 - Retake the screenshots with `node scripts/screenshots.js` (uses the demo campaign in `scripts/demo-workspace.js`).
 - Run the tests with `npm test`. Version history: [CHANGELOG.md](CHANGELOG.md).
 - Licence: the code is MIT. Third-party licences: [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).

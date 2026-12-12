@@ -14,4 +14,17 @@ ok(nextWinId([]) === "2" && nextWinId(["", "2"]) === "3" && nextWinId(["2", "3",
 const sess = { dir: "C:\\ws", list: [{ win: "", bounds: { x: 1, y: 2, width: 800, height: 600 } }, { win: "2", bounds: null }, { win: "2" }, { win: "w 3" }, null, {}] };
 const back = sessionFor(sess, "C:\\ws"); ok(back.length === 3 && back.map((e) => e.win).join() === ",2,w3", "all windows of the session, unique ids, junk dropped: " + JSON.stringify(back));
 ok(sessionFor(sess, "D:\\other").length === 0 && sessionFor(null, "x").length === 0 && sessionFor({ dir: "x", list: "no" }, "x").length === 0, "another workspace / garbage: no windows");
-console.log(n + " window state checks passed");
+// "Close all windows": the windows close one after the other and the quit follows – the session must keep all of them
+{
+  const { saveSessionLater } = require("../electron/windowState"); let saves = 0, quit = false, left = 2;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  (async () => {
+    saveSessionLater(() => saves++, { delay: 30, quitting: () => quit, count: () => left }); left = 1; saveSessionLater(() => saves++, { delay: 30, quitting: () => quit, count: () => left }); left = 0; quit = true; await wait(80);
+    ok(saves === 0, "closing every window (then the quit) does not rewrite the session");
+    quit = false; left = 2; saveSessionLater(() => saves++, { delay: 30, quitting: () => quit, count: () => left }); await wait(80);
+    ok(saves === 1, "closing one of several windows on purpose does update the session");
+    left = 0; saveSessionLater(() => saves++, { delay: 30, quitting: () => quit, count: () => left }); await wait(80);
+    ok(saves === 1, "nothing left: nothing saved");
+    console.log(n + " window state checks passed");
+  })();
+}

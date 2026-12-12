@@ -6,6 +6,7 @@ import * as TD from "../src/todos.js";
 import * as IT from "../src/ideaTags.js";
 import * as CN from "../src/concepts.js";
 import * as FX from "../src/formula.js";
+import * as NC from "../src/nameClash.js";
 import { iconHtml } from "./icons.js";
 
 async function call(method, url, body, raw) {
@@ -45,6 +46,8 @@ export const api = {
   deleteDcCheck: (id) => call("DELETE", "/api/dcchecks/" + id),
   workspaces: () => call("GET", "/api/workspaces"),
   workspaceAct: (act, body) => call("POST", "/api/workspaces/" + act, body || {}),
+  layouts: () => call("GET", "/api/layouts"),
+  layoutAct: (act, body) => call("POST", "/api/layouts/" + act, body || {}),
   hotkeys: () => call("GET", "/api/hotkeys"),
   setHotkeys: (patch) => call("POST", "/api/hotkeys", patch),
   todoGet: () => call("GET", "/api/todos"),
@@ -83,6 +86,9 @@ export const api = {
   eventAdd: (e) => call("POST", "/api/events", e),
   eventSave: (id, patch) => call("PUT", "/api/events/" + id, patch),
   eventDelete: (id) => call("DELETE", "/api/events/" + id),
+  eventRemove: (id, mode) => call("POST", "/api/events/" + id + "/remove", { mode }),
+  eventRestore: (r) => call("POST", "/api/events/restore", r),
+  eventCopies: (id) => call("GET", "/api/events/" + id + "/copies"),
   setCurrent: (id) => call("PUT", "/api/current", { id }),
   current: () => call("GET", "/api/current"),
   blockHome: (bid) => call("GET", "/api/block/" + encodeURIComponent(bid)),
@@ -139,7 +145,7 @@ export const cx = {
   listeners: new Set(),
   openPage: () => {},
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); },
-  emit(what, data) { for (const f of this.listeners) f(what, data); },
+  emit(what, data) { if (what === "pages") this._pagesRev = (this._pagesRev || 0) + 1; for (const f of this.listeners) f(what, data); },
   /** A page, or a type overview ("type:monster"): ideas and to-dos can be attached to either. Returns page meta or { id, title, type, icon, isType } or null. */
   target(id) { const p = this.pages.get(id); if (p) return p; if (typeof id === "string" && id.startsWith("type:")) { const k = id.slice(5); const t = TYPES[k]; if (t && !ENCOUNTER_TYPES.includes(k)) return { id, title: t.label, type: k, icon: ":tag:", isType: true }; } return null; },
   pageTitle(id) { const p = this.target(id); return p ? p.title || "Untitled" : null; },
@@ -164,13 +170,22 @@ export const cx = {
     }
     return g.id;
   },
-  children(parentId) {
-    return [...this.pages.values()].filter((p) => (p.parentId || null) === (parentId || null) && p.kind !== "row").sort((a, b) => (a.order || 0) - (b.order || 0) || String(a.title).localeCompare(String(b.title)));
+  /** Lookup tables over all pages (children per parent, sub-places per place), rebuilt only after a page changed. */
+  _tables() {
+    const sig = (this._pagesRev || 0) + ":" + this.pages.size; if (this._tb && this._tb.sig === sig) return this._tb;
+    const kids = new Map(), subs = new Map();
+    for (const p of this.pages.values()) {
+      if (p.kind !== "row") { const k = p.parentId || null; let l = kids.get(k); if (!l) kids.set(k, (l = [])); l.push(p); }
+      if (p.placeParent && isPlace(p.type)) { let l = subs.get(p.placeParent); if (!l) subs.set(p.placeParent, (l = [])); l.push(p); }
+    }
+    const byOrder = (a, b) => (a.order || 0) - (b.order || 0) || String(a.title).localeCompare(String(b.title));
+    const byLevel = (a, b) => (PLACE_LEVEL[a.type] - PLACE_LEVEL[b.type]) || String(a.title).localeCompare(String(b.title));
+    for (const l of kids.values()) l.sort(byOrder); for (const l of subs.values()) l.sort(byLevel);
+    return (this._tb = { sig, kids, subs });
   },
+  children(parentId) { return (this._tables().kids.get(parentId || null) || []).slice(); },
   /** Direct sub-places of a place, ordered by type level then name. */
-  subPlaces(id) {
-    return [...this.pages.values()].filter((p) => p.placeParent === id && isPlace(p.type)).sort((a, b) => (PLACE_LEVEL[a.type] - PLACE_LEVEL[b.type]) || String(a.title).localeCompare(String(b.title)));
-  },
+  subPlaces(id) { return (this._tables().subs.get(id) || []).slice(); },
   /** Parent chain, outermost first. Stops on cycles. */
   placeChain(id) {
     const out = []; const seen = new Set([id]); let p = this.pages.get(id);
@@ -266,8 +281,39 @@ export const cx = {
   async removeName(id) { await api.deleteName(id); await this.refreshNames(); },
   async bulkNames(ids, action, folk = "") { const r = await api.bulkNames(ids, action, folk); await this.refreshNames(); return r; },
   async collectNames(dry = false) { const r = await api.collectNames(dry); if (!dry) await this.refreshNames(); return r; },
+  // ---- name clashes: names that are easy to mix up (src/nameClash.js). The pairs you marked as fine live in settings.nameClashIgnore.
+  nameClashIgnore() { return Array.isArray(this.settings.nameClashIgnore) ? this.settings.nameClashIgnore : []; },
+  async ignoreNameClash(idA, idB, on = true) {
+    const k = NC.pairKey(idA, idB); const set = new Set(this.nameClashIgnore()); if (on) set.add(k); else set.delete(k);
+    this.settings.nameClashIgnore = [...set]; await api.saveSettings(this.settings); this.emit("nameclash");
+  },
+  /** Several pairs at once ("All fine"); [[idA, idB], …]. Offers Undo. */
+  async ignoreNameClashes(pairs, { undoable = true } = {}) {
+    const keys = pairs.map(([a, b]) => NC.pairKey(a, b)); const before = new Set(this.nameClashIgnore()); const fresh = keys.filter((k) => !before.has(k)); if (!fresh.length) return null;
+    this.settings.nameClashIgnore = [...new Set([...before, ...fresh])]; await api.saveSettings(this.settings); this.emit("nameclash");
+    if (!undoable) return fresh.length;
+    const entry = this.pushUndo(`Marked ${fresh.length} pair${fresh.length === 1 ? "" : "s"} as fine`, async () => { const cur = new Set(this.nameClashIgnore()); fresh.forEach((k) => cur.delete(k)); this.settings.nameClashIgnore = [...cur]; await api.saveSettings(this.settings); this.emit("nameclash"); });
+    this.toast(`Marked ${fresh.length} pair${fresh.length === 1 ? "" : "s"} as fine`, { ms: 6000, action: { label: "Undo", fn: () => this.runUndo(entry) } }); return fresh.length;
+  },
+  /** Every pair of pages with names that could be mixed up, most relevant first: same place before far apart (see NC.scan). */
+  nameClashes(opts = {}) { return NC.scan([...this.pages.values()], { ignore: this.nameClashIgnore(), ...opts }); },
+  /** Pages (and, with extra, other names) that `name` could be mistaken for. selfId = the page being named. */
+  similarNames(name, { selfId = null, min = "similar", limit = 6, extra = [] } = {}) {
+    const rev = this._pagesRev || 0; if (!this._ncCtx || this._ncCtx.rev !== rev) this._ncCtx = { rev, ctx: NC.prepare([...this.pages.values()]) }; // the same lookup tables for every name until a page changes
+    const ig = this.nameClashIgnore(); if (!this._ncIg || this._ncIg.src !== ig) this._ncIg = { src: ig, set: new Set(ig) };
+    return NC.similarTo(name, this._ncCtx.ctx, { selfId, ignore: this._ncIg.set, min, limit, extra });
+  },
+  /** Changes whenever a page that takes part in the comparison is added, renamed or removed (cache key). */
+  nameClashVersion() { const sig = (this._pagesRev || 0) + ":" + this.nameClashIgnore().length; if (this._ncv && this._ncv.sig === sig) return this._ncv.v; const v = this._nameClashVersion(); this._ncv = { sig, v }; return v; },
+  _nameClashVersion() { let h = 0; const ok = new Set(NC.CLASH_TYPES); for (const p of this.pages.values()) if (ok.has(p.type) && !p.deleted) { const t = p.id + (p.title || ""); for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; } return h + ":" + this.nameClashIgnore().length; },
+  nameClashGroups(opts = {}) { return NC.clusters(this.nameClashes(opts), { sort: opts.sort }); },
+  /** Same as nameClashGroups, but worked out in small slices so the window stays usable; null when `stop()` said to give up. */
+  async nameClashGroupsAsync(opts = {}, stop = () => false) { const pairs = await NC.scanAsync([...this.pages.values()], { ignore: this.nameClashIgnore(), ...opts }, { stop }); return pairs && NC.clusters(pairs, { sort: opts.sort }); },
+  isClashType(type) { return NC.CLASH_TYPES.includes(type); },
   // ---- timelines (campaign, universe history …): { timelines, events } as the server sends them; re-read after every change and by the poll
-  tl: { timelines: [], events: [], players: [] },
+  tl: { timelines: [], events: [], detached: [], players: [] }, // detached = events taken off the timeline that pages still show
+  /** An event of a timeline or one that only lives on pages. */
+  eventById(id) { return this.tl.events.find((e) => e.id === id) || (this.tl.detached || []).find((e) => e.id === id) || null; },
   timeline(id) { return this.tl.timelines.find((t) => t.id === id) || null; },
   eventsOf(timelineId) { return TL.sortEvents(this.tl.events.filter((e) => e.timeline === timelineId)); },
   async refreshTimelines() {
@@ -286,8 +332,23 @@ export const cx = {
   async saveLore(id, patch) { const r = await api.loreSave(id, patch); await this.refreshLore({ full: this.lore.full }); return r; },
   async removeLore(id) { const r = await api.loreDelete(id); await this.refreshLore({ full: this.lore.full }); return r; },
   /** Create or update an event; returns the saved event. */
-  async saveEvent(ev) { const r = ev.id && this.tl.events.some((e) => e.id === ev.id) ? await api.eventSave(ev.id, ev) : await api.eventAdd(ev); await this.refreshTimelines(); return r; },
+  async saveEvent(ev) { const r = ev.id && this.eventById(ev.id) ? await api.eventSave(ev.id, ev) : await api.eventAdd(ev); await this.refreshTimelines(); return r; },
   async removeEvent(id) { const ev = await api.eventDelete(id); await this.refreshTimelines(); return ev; },
+  /** mode "timeline": off the timeline, pages keep their copy · "all": gone everywhere. -> { event, detached, copies, restore, … }; the undo is on the undo stack (Ctrl+Z) and returned as `undo`. */
+  async removeEventCopy(id, mode) {
+    const r = await api.eventRemove(id, mode); await this.refreshTimelines();
+    const undo = async () => { await api.eventRestore({ event: r.event, detached: r.wasDetached || false, off: r.off, restore: r.restore }); await this.refreshTimelines(); };
+    const entry = this.pushUndo(r.detached ? "Removed from the timeline" : "Event deleted", undo); return { ...r, undo, entry };
+  },
+  /** Put an event that only lives on pages back on its timeline. */
+  async putBackOnTimeline(id) { const ev = this.eventById(id); await api.eventRestore({ event: { id } }); await this.refreshTimelines(); this.pushUndo("Put back on the timeline", async () => { await api.eventRemove(id, "timeline"); await this.refreshTimelines(); }); return ev; },
+  // ---- Ctrl+Z for things the text editors know nothing about (an event deleted from the timeline …): newest last, kept for 15 minutes
+  undoStack: [],
+  pushUndo(label, fn) { const e = { label, fn, at: Date.now() }; this.undoStack.push(e); if (this.undoStack.length > 20) this.undoStack.shift(); return e; },
+  /** The newest undo that is still fresh, or null. */
+  peekUndo() { const t = this.undoStack[this.undoStack.length - 1]; return t && Date.now() - t.at < 15 * 60 * 1000 ? t : null; },
+  /** Runs the newest undo (or the given entry, e.g. from a toast button) once. */
+  async runUndo(entry = null) { const t = entry || this.peekUndo(); if (!t) return false; const i = this.undoStack.indexOf(t); if (i < 0 && entry) return false; if (i >= 0) this.undoStack.splice(i, 1); try { await t.fn(); this.toast("Undone: " + t.label.toLowerCase()); } catch (e) { this.toast("Could not undo that"); } return true; },
   /** Small confirmation message at the bottom of the window. */
   toast(msg, { action = null, ms = 1800 } = {}) {
     const t = document.createElement("div"); t.className = "cx-toast" + (action ? " has-action" : ""); t.append(msg);
@@ -355,7 +416,7 @@ export function askChoice({ title, body = "", choices = [] } = {}) {
     wrap.innerHTML = `<div class="cx-modal"><div class="cx-modal-title"></div><div class="cx-dim cx-confirm-body"></div><div class="cx-modal-actions cx-choice-actions"></div></div>`;
     wrap.querySelector(".cx-modal-title").textContent = title; wrap.querySelector(".cx-confirm-body").innerHTML = body;
     const done = (v) => { wrap.remove(); resolve(v); }; const box = wrap.querySelector(".cx-choice-actions");
-    for (const c of [...choices, { label: "Cancel", value: null }]) { const b = document.createElement("button"); b.type = "button"; b.className = "cx-btn" + (c.primary ? " cx-btn-primary" : ""); b.textContent = c.label; b.onclick = () => done(c.value); box.appendChild(b); }
+    for (const c of [...choices, { label: "Cancel", value: null }]) { const b = document.createElement("button"); b.type = "button"; b.className = "cx-btn" + (c.primary ? " cx-btn-primary" : "") + (c.danger ? " cx-btn-danger" : ""); b.textContent = c.label; b.onclick = () => done(c.value); box.appendChild(b); }
     wrap.addEventListener("mousedown", (e) => { if (e.target === wrap) done(null); });
     wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); done(null); } });
     document.body.appendChild(wrap); (box.querySelector(".cx-btn-primary") || box.firstChild).focus();

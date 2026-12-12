@@ -8,6 +8,8 @@
  *   GET  /astratera/v1/import/<id>  (Bearer)        -> { status, report? }
  *   POST /astratera/v1/open     (Bearer)            -> { kodexId | kuratorId, newTab?: true, section? } jump to that entity: 200 { ok, found: true, id, title, type } or 404 { ok: false, found: false, error }
  *   POST /astratera/v1/link     (Bearer)            -> { kodexId, kuratorId, campaignId?, campaignName? } store the Kurator id on that page ("Open in Kurator" and the next send/import then match it): 200 { ok, id, kuratorId, changed } / 404 no such page / 409 already linked to something else
+ *   GET  /astratera/v1/page/<id>/outline  (Bearer)  -> { found, pageId, title, blocks: [{ id, type, depth, text, section? }], truncated }  (ids are stable; 404 { found: false })
+ *   POST /astratera/v1/page/<id>/insert   (Bearer)  -> { after: blockId|"start"|"end", markdown, source?, requestId? } 200 { ok, inserted, firstBlockId, lastBlockId } / 404 / 409 anchor block gone / 400 (insert only: nothing is ever edited or removed)
  *   GET  /astratera/v1/pages?q=&type=&limit=  (Bearer) -> { workspace, total, truncated, pages: [{ id, name, type, kind, icon, kuratorId, path: [{id,name}], pathText }] }  (read-only; for pickers)
  * Loopback only, Host / Origin checked, no CORS, a new token at every launch. A push never writes anything: it ends in the review dialog.
  */
@@ -43,7 +45,7 @@ async function ping(app, dir) { const ep = readEndpoint(app, dir); if (!ep) retu
  * Start the loopback API. handlers: { onImport(pkg) -> { importId, status, counts } (throw an Error with .status for a refusal), importStatus(id) -> {...}|null, onOpen(body) -> bool }.
  * Returns { port, token, file, close() } – close removes the endpoint file.
  */
-function startLiveApi({ app, version, getContext = () => ({}), handlers, dir = endpointsDir(), jsonLimit = 50 * 1024 * 1024 }) {
+function startLiveApi({ app, version, features = [], getContext = () => ({}), handlers, dir = endpointsDir(), jsonLimit = 50 * 1024 * 1024 }) {
   const token = crypto.randomBytes(24).toString("hex");
   const send = (res, code, obj) => { const b = JSON.stringify(obj); res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(b); };
   const loopback = (h) => /^(127\.0\.0\.1|localhost|\[::1\])$/.test(String(h || "").replace(/:\d+$/, ""));
@@ -54,7 +56,7 @@ function startLiveApi({ app, version, getContext = () => ({}), handlers, dir = e
       if (!loopback(req.headers.host)) return send(res, 403, { error: "bad host" });
       if (req.headers.origin && !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.origin)) return send(res, 403, { error: "bad origin" });
       const url = new URL(req.url, "http://x"); const p = url.pathname; if (!p.startsWith(BASE + "/")) return send(res, 404, { error: "unknown route" }); const route = p.slice(BASE.length);
-      if (route === "/ping" && req.method === "GET") return send(res, 200, { app, version, apiVersion: API_VERSION, context: getContext() });
+      if (route === "/ping" && req.method === "GET") return send(res, 200, { app, version, apiVersion: API_VERSION, ...(features.length ? { features } : {}), context: getContext() });
       if (!authed(req)) return send(res, 401, { error: "missing or wrong token" });
       if (route === "/import" && req.method === "POST") {
         if (!/json/i.test(req.headers["content-type"] || "")) return send(res, 415, { error: "send the package as JSON (a zip is not supported here)" });
@@ -64,6 +66,11 @@ function startLiveApi({ app, version, getContext = () => ({}), handlers, dir = e
       let m; if ((m = /^\/import\/([\w-]+)$/.exec(route)) && req.method === "GET") { const s = handlers.importStatus(m[1]); return s ? send(res, 200, s) : send(res, 404, { error: "no such import" }); }
       if (route === "/open" && req.method === "POST") { let b = {}; try { b = JSON.parse((await readBody(req)).toString() || "{}"); } catch (e) { return send(res, 400, { ok: false, found: false, error: "not valid JSON" }); } const r = handlers.onOpen(b); return r ? send(res, 200, { ok: true, found: true, ...(r === true ? {} : r) }) : send(res, 404, { ok: false, found: false, error: "no such page" }); }
       if (route === "/link" && req.method === "POST" && handlers.onLink) { let b = {}; try { b = JSON.parse((await readBody(req)).toString() || "{}"); } catch (e) { return send(res, 400, { ok: false, error: "not valid JSON" }); } try { return send(res, 200, { ok: true, ...handlers.onLink(b) }); } catch (e) { return send(res, e.status || 400, { ok: false, error: e.message, ...(e.extra || {}) }); } }
+      if ((m = /^\/page\/([\w-]+)\/outline$/.exec(route)) && req.method === "GET" && handlers.pageOutline) { try { return send(res, 200, handlers.pageOutline(m[1])); } catch (e) { return send(res, e.status || 500, { ok: false, error: e.message, ...(e.extra || {}) }); } }
+      if ((m = /^\/page\/([\w-]+)\/insert$/.exec(route)) && req.method === "POST" && handlers.pageInsert) {
+        let b; try { b = JSON.parse((await readBody(req)).toString() || "{}"); } catch (e) { return send(res, e.status || 400, { ok: false, error: e.status ? e.message : "not valid JSON" }); }
+        try { return send(res, 200, handlers.pageInsert(m[1], b)); } catch (e) { return send(res, e.status || 500, { ok: false, error: e.message, ...(e.extra || {}) }); }
+      }
       if (route === "/pages" && req.method === "GET" && handlers.listPages) return send(res, 200, handlers.listPages({ q: url.searchParams.get("q") || "", type: url.searchParams.get("type") || "", limit: url.searchParams.get("limit") || 500 }));
       return send(res, 404, { error: "unknown route" });
     } catch (e) { send(res, 500, { error: String(e && e.message || e) }); }
@@ -72,7 +79,7 @@ function startLiveApi({ app, version, getContext = () => ({}), handlers, dir = e
     server.on("error", reject);
     server.listen(0, "127.0.0.1", () => {
       const port = server.address().port; const file = path.join(dir, app + ".json");
-      const write = () => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, JSON.stringify({ app, apiVersion: API_VERSION, port, token, pid: process.pid, startedAt: new Date().toISOString(), context: getContext() }, null, 1), { mode: 0o600 }); };
+      const write = () => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, JSON.stringify({ app, apiVersion: API_VERSION, ...(features.length ? { features } : {}), port, token, pid: process.pid, startedAt: new Date().toISOString(), context: getContext() }, null, 1), { mode: 0o600 }); };
       try { write(); } catch (e) { /* no endpoints file: the API still works for those who know the port */ }
       resolve({ port, token, file, refresh: () => { try { write(); } catch (e) { /* ignore */ } }, close: () => new Promise((r) => { try { const cur = JSON.parse(fs.readFileSync(file, "utf8")); if (cur.port === port) fs.unlinkSync(file); } catch (e) { /* gone */ } server.close(() => r()); }) });
     });
